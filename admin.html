@@ -8,6 +8,9 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#edf7ff;--card:#fff;--panel:#fbfdff;--border:#dfe8f1;--line:#e6edf5;--text:#172033;--muted:#697d96;--primary:#2f87ff;--primary-hover:#1673ed;--good:#10a45d;--warn:#a26c00;--bad:#d84a4a;--radius:14px;--shadow:0 14px 32px rgba(77,111,143,.08)}
+/* 线性图标 */
+.ico{width:1em;height:1em;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto;vertical-align:-.14em}
+.nav-ico{width:20px;height:20px;stroke-width:1.9}
 html,body{touch-action:manipulation}
 body{font-family:"Segoe UI","Microsoft YaHei",Arial,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
 /* 登录页 */
@@ -38,12 +41,11 @@ body{font-family:"Segoe UI","Microsoft YaHei",Arial,sans-serif;background:var(--
 .sidebar-collapsed .sidebar-toggle{margin:0}
 .sidebar-collapsed .sidebar nav button{justify-content:center;padding:0}
 .sidebar-collapsed .sidebar nav button span{display:none}
-.sidebar-collapsed .sidebar nav button::after{content:attr(data-short);font-size:18px;font-weight:900}
 .sidebar-collapsed .sidebar .user-box{justify-content:center;padding:14px 8px}
 .sidebar-collapsed .sidebar .user-box button{padding:0 10px}
 .sidebar nav{flex:1;padding:18px 8px;overflow-y:auto}
 .sidebar nav::before{content:"管理后台";display:block;margin:0 0 12px;padding:0 6px;color:#8394aa;font-size:14px;font-weight:700}
-.sidebar nav button{width:100%;height:56px;border:0;border-radius:16px;background:transparent;display:flex;align-items:center;padding:0 26px;color:#18243a;font-size:17px;font-weight:800;text-align:left;margin-bottom:8px;cursor:pointer}
+.sidebar nav button{width:100%;height:56px;border:0;border-radius:16px;background:transparent;display:flex;align-items:center;gap:12px;padding:0 22px;color:#18243a;font-size:17px;font-weight:800;text-align:left;margin-bottom:8px;cursor:pointer}
 .sidebar nav button i{display:none}
 .sidebar nav button span{font-size:17px}
 .sidebar nav button:hover{background:#eef6ff;color:#0f1d33}
@@ -145,6 +147,15 @@ tr:hover td{background:#fbfdff}
 .toast{background:#fff;border:1px solid #dfe8f1;padding:10px 18px;border-radius:14px;margin-bottom:8px;font-size:14px;box-shadow:0 12px 28px rgba(80,110,140,.14);animation:fadeIn .3s}
 @keyframes fadeIn{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:translateY(0)}}
 .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+/* 租户搜索下拉 */
+.adopt-tenant-field{position:relative}
+.adopt-user-list{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;margin-top:6px;max-height:240px;overflow:auto;background:#fff;border:1px solid #d8e3ef;border-radius:14px;box-shadow:0 14px 34px rgba(20,40,80,.16);padding:6px}
+.adopt-user-list.show{display:block}
+.adopt-user-item{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:0;background:transparent;padding:8px 10px;border-radius:10px;cursor:pointer}
+.adopt-user-item strong{font-size:14px;color:#172033;font-weight:800}
+.adopt-user-item span{font-size:12px;color:#7b8ca3}
+.adopt-user-item:hover,.adopt-user-item.active{background:#eef6ff}
+.adopt-user-empty{padding:10px;color:#8a9bb0;font-size:13px;text-align:center}
 @media(max-width:1100px){.app.show{grid-template-columns:150px minmax(0,1fr)}.sidebar .logo{justify-content:center;padding:0}.sidebar .logo strong{display:none}.sidebar nav::before{display:none}.sidebar nav button{justify-content:center;padding:0}.sidebar nav button span{font-size:15px}.sidebar .user-box{display:none}.grid-2{grid-template-columns:1fr}.panel-head{gap:12px;flex-wrap:wrap;padding:14px 18px}.toolbar{align-items:flex-start;flex-wrap:wrap}.batch-actions{justify-content:flex-start}}
 @media(max-width:760px){body{overflow-x:hidden}.login-page{align-items:flex-start;padding:18px 12px}.login-box{width:100%;padding:24px 18px;border-radius:16px}.app.show{display:block}.sidebar{position:sticky;top:0;z-index:20;height:auto;display:block;border-right:0;border-bottom:1px solid #dde9f5;box-shadow:0 8px 18px rgba(35,84,125,.08)}.sidebar .logo{display:none}.sidebar nav{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:10px;-webkit-overflow-scrolling:touch}.sidebar nav button{width:auto;min-width:82px;flex:0 0 auto;height:44px;margin:0;border-radius:12px;padding:0 14px;white-space:nowrap}.sidebar nav button span{font-size:15px}.main{max-height:none;overflow:visible;padding:0 12px 28px}.topbar{position:static;height:auto;min-height:64px;margin:0 -12px 14px;padding:12px;gap:10px;align-items:flex-start;flex-wrap:wrap}.topbar h2{font-size:20px}.topbar h2::before{display:none}.topbar .sub{font-size:12px}.topbar .actions{width:100%;display:flex;justify-content:flex-start}.topbar .actions button{margin:0}.toolbar{display:block;padding-bottom:12px}.toolbar input{width:100%;margin-bottom:10px}.batch-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.batch-actions .btn,.panel-head .btn{width:100%;min-height:40px}.kpis{grid-template-columns:1fr;gap:12px}.kpi{height:auto;min-height:88px;border-radius:14px;padding:16px}.kpi strong{font-size:26px}.panel{border-radius:14px;margin-bottom:14px}.panel-head{min-height:0;display:block;padding:14px 16px}.panel-head h3{font-size:19px;margin-bottom:10px}.panel-body{overflow-x:auto;-webkit-overflow-scrolling:touch}table{min-width:720px;font-size:14px}th,td{padding:12px}.form-grid{grid-template-columns:1fr;gap:12px}.modal-overlay{align-items:flex-end;padding:0}.modal{width:100%;max-width:none;max-height:92vh;border-radius:18px 18px 0 0}.modal header,.modal .body,.modal footer{padding-left:16px;padding-right:16px}.modal footer{display:grid;grid-template-columns:1fr 1fr}.modal footer .btn{width:100%;min-height:42px}.toast-container{left:12px;right:12px;top:12px}.toast{width:100%}}
 @media(max-width:480px){.sidebar nav button{min-width:76px}.main{padding:0 10px 24px}.topbar{margin:0 -10px 12px;padding:10px}.batch-actions{grid-template-columns:1fr}.btn{width:100%;min-height:40px}.panel-head>div{width:100%}.panel-head>div .btn{margin-top:8px}.login-box h1{font-size:22px}.form-grid input,.form-grid select,.form-grid textarea,.login-box input{min-height:44px}.check-cell{width:38px}table{min-width:680px}}
@@ -168,7 +179,7 @@ tr:hover td{background:#fbfdff}
 <!-- 管理后台 -->
 <div id="adminApp" class="app">
   <aside class="sidebar">
-    <div class="logo"><span id="brandIconText">DNS</span><strong id="brandTitleText">分发出租</strong><button id="sidebarToggle" class="sidebar-toggle" type="button" title="收起侧栏">&lt;</button></div>
+    <div class="logo"><span id="brandIconText">DNS</span><strong id="brandTitleText">分发出租</strong><button id="sidebarToggle" class="sidebar-toggle" type="button" title="收起侧栏"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button></div>
     <nav id="sideNav"></nav>
     <div class="user-box"><span id="userName">管理员</span><button id="logoutBtn">退出</button></div>
   </aside>
@@ -184,7 +195,7 @@ tr:hover td{background:#fbfdff}
 <!-- 弹窗 -->
 <div id="modalOverlay" class="modal-overlay">
   <div class="modal">
-    <header><h3 id="modalTitle">编辑</h3><button id="modalClose">&times;</button></header>
+    <header><h3 id="modalTitle">编辑</h3><button id="modalClose" type="button" aria-label="关闭"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
     <div class="body" id="modalBody"></div>
     <footer><button class="btn btn-secondary" id="modalCancel">取消</button><button class="btn btn-primary" id="modalSave">保存</button></footer>
   </div>
@@ -203,20 +214,45 @@ const S = {
   path: '/',
   pathFilters: {domain:'', user:'', status:''},
   logPage: 1,
+  generatedCodes: [],
   sidebarCollapsed: localStorage.getItem('dns_sidebar_collapsed') === '1'
 };
 
 const VIEWS = [
-  ['dashboard','工作台','关键指标与平台状态'],
-  ['accounts','平台账号','云平台API授权管理'],
-  ['domains','域名池','域名聚合与价格管理'],
-  ['records','解析出租','二级域名记录与租户'],
-  ['orders','支付订单','订单与手动补单'],
-  ['tenantUsers','用户管理','注册用户与账号状态'],
-  ['userNotices','用户通知','发布前台用户公告与消息'],
-  ['users','权限日志','角色用户与审计日志'],
-  ['settings','系统设置','同步周期与易支付参数']
+  ['dashboard','工作台','关键指标与平台状态','dashboard'],
+  ['accounts','平台账号','云平台API授权管理','key'],
+  ['domains','域名池','域名聚合与价格管理','globe'],
+  ['records','解析出租','二级域名记录与租户','list'],
+  ['orders','支付订单','订单与手动补单','receipt'],
+  ['tenantUsers','用户管理','注册用户与账号状态','users'],
+  ['redeemCards','卡密管理','充值卡密生成与使用状态','ticket'],
+  ['userNotices','用户通知','发布前台用户公告与消息','bell'],
+  ['users','权限日志','角色用户与审计日志','shield'],
+  ['settings','系统设置','同步周期与易支付参数','settings']
 ];
+
+// ==================== 图标（线性 SVG） ====================
+const ICONS = {
+  dashboard:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  key:'<circle cx="7.5" cy="15.5" r="4"/><path d="M10.5 12.5 20 3"/><path d="M17.5 5.5 20 8"/><path d="M15 8 17.5 10.5"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.5 3.8 5.6 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.6-3.8-9S9.5 5.5 12 3z"/>',
+  list:'<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  receipt:'<path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-3-2V4a1 1 0 0 1 1-1z"/><path d="M9 8h6M9 12h6"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M17 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18.5 20a6.5 6.5 0 0 0-2.2-4.9"/>',
+  ticket:'<path d="M3 9a2 2 0 0 0 0 4v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4a2 2 0 0 0 0-4V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z"/><path d="M13 3v18"/>',
+  bell:'<path d="M18 8a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 14 18 8z"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/>',
+  shield:'<path d="M12 3 20 6v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6z"/><path d="M9 12l2.2 2.2L15.5 10"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M19.2 14.5a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.2A1.6 1.6 0 0 0 4.3 7.5l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.5 1z"/>',
+  chevronLeft:'<path d="M15 6l-6 6 6 6"/>',
+  chevronRight:'<path d="M9 6l6 6-6 6"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  alert:'<circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16.5h.01"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>'
+};
+
+function svgIcon(name, cls){
+  return '<svg class="ico '+(cls||'')+'" viewBox="0 0 24 24" aria-hidden="true">'+(ICONS[name]||ICONS.info)+'</svg>';
+}
 
 // ==================== 工具函数 ====================
 function $(s,r){return(r||document).querySelector(s)}
@@ -322,7 +358,7 @@ function showAdmin(){
   $('#adminApp').classList.toggle('sidebar-collapsed', S.sidebarCollapsed);
   if($('#sidebarToggle')){
     $('#sidebarToggle').title = S.sidebarCollapsed ? '展开侧栏' : '收起侧栏';
-    $('#sidebarToggle').textContent = S.sidebarCollapsed ? '>' : '<';
+    $('#sidebarToggle').innerHTML = svgIcon(S.sidebarCollapsed ? 'chevronRight' : 'chevronLeft');
   }
   if(S.user) $('#userName').textContent = S.user.name||S.user.username;
   renderNav();
@@ -372,7 +408,7 @@ function applyBrandSettings(){
 // ==================== 导航 ====================
 function renderNav(){
   $('#sideNav').innerHTML = VIEWS.map(v=>
-    '<button class="'+(S.view===v[0]?'active':'')+'" data-v="'+v[0]+'" data-short="'+esc(v[1].slice(0,1))+'" title="'+esc(v[1])+'"><span>'+v[1]+'</span></button>'
+    '<button class="'+(S.view===v[0]?'active':'')+'" data-v="'+v[0]+'" title="'+esc(v[1])+'">'+svgIcon(v[3]||'list','nav-ico')+'<span>'+v[1]+'</span></button>'
   ).join('');
   $$('#sideNav button').forEach(b=>{
     b.onclick=()=>{S.view=b.dataset.v;S.filter='';renderNav();renderView();}
@@ -385,7 +421,7 @@ function renderView(){
   const info = VIEWS.find(v=>v[0]===S.view)||VIEWS[0];
   $('#pageTitle').textContent = info[1];
   $('#pageSub').textContent = info[2];
-  const fn = {dashboard:renderDashboard,accounts:renderAccounts,domains:renderDomains,records:renderRecords,orders:renderOrders,tenantUsers:renderTenantUsers,userNotices:renderUserNotices,users:renderUsers,settings:renderSettings}[S.view] || renderDashboard;
+  const fn = {dashboard:renderDashboard,accounts:renderAccounts,domains:renderDomains,records:renderRecords,orders:renderOrders,tenantUsers:renderTenantUsers,redeemCards:renderRedeemCards,userNotices:renderUserNotices,users:renderUsers,settings:renderSettings}[S.view] || renderDashboard;
   $('#viewContent').innerHTML = fn();
   bindEvents();
 }
@@ -411,14 +447,14 @@ function renderDashboard(){
 
 // ---- 平台账号 ----
 function renderAccounts(){
-  const rows=S.data.platformAccounts.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+pName(a.platform)+'</td><td class="mono">'+esc(a.accessKey)+'</td><td>'+badge(a.status==='enabled'?'已启用':'已禁用',a.status==='enabled'?'good':'warn')+'</td><td>'+esc(a.lastSyncAt||'-')+'</td><td><button class="btn btn-secondary js-edit-acc" data-id="'+a.id+'">编辑</button> <button class="btn btn-secondary js-sync" data-id="'+a.id+'">同步</button> <button class="btn btn-danger js-del-acc" data-id="'+a.id+'">删除</button></td></tr>');
+  const rows=S.data.platformAccounts.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+pName(a.platform)+'</td><td class="mono">'+esc(a.accessKey)+'</td><td>'+badge(a.status==='enabled'?'已启用':'已禁用',a.status==='enabled'?'good':'warn')+'</td><td>'+esc(a.lastSyncAt||'-')+'</td><td><button class="btn btn-secondary js-edit-acc" data-id="'+a.id+'">编辑</button> <button class="btn btn-secondary js-sync" data-id="'+a.id+'">同步域名</button> <button class="btn btn-secondary js-sync-records" data-id="'+a.id+'">同步解析</button> <button class="btn btn-danger js-del-acc" data-id="'+a.id+'">删除</button></td></tr>');
   return pnl('平台账号','<table><thead><tr><th>名称</th><th>平台</th><th>AccessKey</th><th>状态</th><th>最后同步</th><th>操作</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>','<button class="btn btn-primary js-add-acc">新增账号</button>');
 }
 
 // ---- 域名池 ----
 function renderDomains(){
   const q=S.filter.toLowerCase();
-  const rows=S.data.domains.filter(d=>!q||d.domain.toLowerCase().includes(q)||(d.group||'').toLowerCase().includes(q)).map(d=>'<tr><td class="check-cell"><input type="checkbox" class="js-domain-check" value="'+esc(d.id)+'"></td><td class="mono">'+esc(d.domain)+'</td><td>'+pName(d.platform)+'</td><td>'+esc(d.group||'-')+'</td><td>'+badge(d.status,d.status==='active'?'good':'warn')+'</td><td>'+money(d.pricePerMonth||29)+'/月</td><td><button class="btn btn-primary js-enable-domain" data-id="'+d.id+'">开启</button> <button class="btn btn-secondary js-edit-domain" data-id="'+d.id+'">编辑</button> <button class="btn btn-danger js-del-domain" data-id="'+d.id+'">删除</button></td></tr>');
+  const rows=S.data.domains.filter(d=>!q||d.domain.toLowerCase().includes(q)||(d.group||'').toLowerCase().includes(q)).map(d=>'<tr><td class="check-cell"><input type="checkbox" class="js-domain-check" value="'+esc(d.id)+'"></td><td class="mono">'+esc(d.domain)+'</td><td>'+pName(d.platform)+'</td><td>'+esc(d.group||'-')+'</td><td>'+badge(d.status,d.status==='active'?'good':'warn')+'</td><td>'+money(d.pricePerMonth??29)+'/月</td><td><button class="btn btn-primary js-enable-domain" data-id="'+d.id+'">开启</button> <button class="btn btn-secondary js-edit-domain" data-id="'+d.id+'">编辑</button> <button class="btn btn-danger js-del-domain" data-id="'+d.id+'">删除</button></td></tr>');
   const toolbar='<div class="toolbar"><input id="filterInput" placeholder="搜索域名或分组" value="'+esc(S.filter)+'"><div class="batch-actions"><button class="btn btn-primary js-domain-enable">批量开启</button><button class="btn btn-secondary js-domain-pause">批量暂停</button><button class="btn btn-secondary js-domain-group">批量分组</button><button class="btn btn-danger js-domain-delete">批量删除</button><button class="btn btn-primary js-add-domain">新增域名</button></div></div>';
   return toolbar+pnl('域名管理','<table><thead><tr><th class="check-cell"><input type="checkbox" class="js-check-all" data-target="js-domain-check"></th><th>域名</th><th>平台</th><th>分组</th><th>状态</th><th>月租金</th><th>操作</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>');
 }
@@ -437,10 +473,11 @@ function renderRecords(){
     const d=S.data.domains.find(x=>x.id===domainId)||{};
     const rentedTo=r.rentedTo||r.rented_to||'';
     const expiresAt=r.expiresAt||r.expires_at||'';
-    const statusHtml=badge(r.status,r.status==='enabled'?'good':'warn');
+    const statusText=r.status==='enabled'?'正常':(r.status==='paused'?'到期暂停':esc(r.status));
+    const statusHtml=badge(statusText,r.status==='enabled'?'good':'warn');
     return '<tr><td class="check-cell"><input type="checkbox" class="js-record-check" value="'+esc(r.id)+'"></td><td class="mono">'+esc(r.host)+(d.domain?'.'+esc(d.domain):'')+'</td><td>'+esc(d.domain||'-')+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.value)+'</td><td>'+r.ttl+'</td><td>'+statusHtml+'</td><td>'+esc(rentedTo||'-')+'</td><td>'+esc(expiresAt||'-')+'</td><td><button class="btn btn-secondary js-edit-rec" data-id="'+r.id+'">编辑</button> <button class="btn btn-danger js-del-rec" data-id="'+r.id+'">删除</button></td></tr>';
   });
-  const toolbar='<div class="toolbar"><input id="filterInput" placeholder="搜索二级域名" value="'+esc(S.filter)+'"><div class="batch-actions"><button class="btn btn-secondary js-record-pause">批量暂停</button><button class="btn btn-danger js-record-delete">批量删除</button><button class="btn btn-primary js-add-rec">新增解析</button></div></div>';
+  const toolbar='<div class="toolbar"><input id="filterInput" placeholder="搜索二级域名" value="'+esc(S.filter)+'"><div class="batch-actions"><button class="btn btn-secondary js-record-pause">批量暂停</button><button class="btn btn-danger js-record-delete">批量删除</button><button class="btn btn-secondary js-adopt-rec">绑定已有解析</button><button class="btn btn-primary js-add-rec">新增解析</button></div></div>';
   return toolbar+pnl('DNS解析与出租','<table><thead><tr><th class="check-cell"><input type="checkbox" class="js-check-all" data-target="js-record-check"></th><th>二级域名</th><th>所属域名</th><th>类型</th><th>记录值</th><th>TTL</th><th>状态</th><th>租户</th><th>到期时间</th><th>操作</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>');
 }
 
@@ -475,6 +512,27 @@ function renderTenantUsers(){
 }
 
 
+
+// ---- 卡密管理 ----
+function renderRedeemCards(){
+  const list=S.data.redeemCards||[];
+  const statusMap={unused:'未使用',used:'已使用',void:'已作废'};
+  const rows=list.map(c=>{
+    const st=c.status||'unused';
+    const cls=st==='unused'?'good':(st==='used'?'warn':'bad');
+    const when=c.used_at||c.created_at||'-';
+    const op=st==='unused'?'<button class="btn btn-danger js-void-card" data-id="'+esc(c.id)+'">作废</button>':'-';
+    return '<tr><td class="mono">'+esc(c.code)+'</td><td>'+Number(c.credits||0).toFixed(0)+'</td><td>'+badge(statusMap[st]||st,cls)+'</td><td>'+esc(c.batch||'-')+'</td><td>'+esc(c.used_by||'-')+'</td><td>'+esc(when)+'</td><td>'+op+'</td></tr>';
+  });
+  const body=rows.length?rows.join(''):'<tr><td colspan="7" class="muted-text">暂无卡密，点击右上角生成</td></tr>';
+  const unused=list.filter(x=>(x.status||'unused')==='unused');
+  const kpis='<div class="kpis"><div class="kpi"><span>卡密总数</span><strong>'+list.length+'</strong></div><div class="kpi"><span>未使用</span><strong>'+unused.length+'</strong></div><div class="kpi"><span>已使用</span><strong>'+list.filter(x=>x.status==='used').length+'</strong></div><div class="kpi"><span>未使用面值合计</span><strong>'+unused.reduce((s,x)=>s+Number(x.credits||0),0)+'</strong></div></div>';
+  let generated='';
+  if(S.generatedCodes.length){
+    generated='<div class="panel"><div class="panel-head"><h3>本次生成（'+S.generatedCodes.length+' 张）</h3><div><button class="btn btn-secondary js-copy-codes">复制全部</button> <button class="btn btn-secondary js-clear-codes">收起</button></div></div><div class="panel-body"><textarea id="generatedCodesBox" readonly style="width:100%;height:150px;font-family:monospace">'+esc(S.generatedCodes.join('\n'))+'</textarea></div></div>';
+  }
+  return generated+kpis+pnl('充值卡密','<table><thead><tr><th>卡密</th><th>面值</th><th>状态</th><th>批次</th><th>使用人</th><th>时间</th><th>操作</th></tr></thead><tbody>'+body+'</tbody></table>','<button class="btn btn-primary js-gen-cards">生成卡密</button>');
+}
 
 function noticeLevelText(level){
   return {info:'通知',success:'公告',warning:'提醒',danger:'重要'}[level]||level||'通知';
@@ -593,6 +651,44 @@ function getFormData(){
   return data;
 }
 
+// 租户账号搜索下拉（供「绑定已有解析」使用）
+function bindTenantPicker(){
+  const input=$('#adoptTenant');
+  const list=$('#adoptTenantList');
+  if(!input||!list) return;
+  const users=(S.data.tenantUsers||[]).filter(u=>String(u.status||'enabled')!=='deleted');
+  let activeIndex=-1;
+  const paint=()=>{
+    const q=String(input.value||'').trim().toLowerCase();
+    if(!users.length){ list.innerHTML='<div class="adopt-user-empty">暂无注册租户</div>'; list.classList.add('show'); return; }
+    const hits=users.filter(u=>!q||[u.username,u.name,u.contact,u.phone,u.email].some(v=>String(v||'').toLowerCase().includes(q))).slice(0,20);
+    if(!hits.length){ list.innerHTML='<div class="adopt-user-empty">没有匹配的租户</div>'; list.classList.add('show'); return; }
+    activeIndex=-1;
+    list.innerHTML=hits.map(u=>'<button type="button" class="adopt-user-item" data-username="'+esc(u.username)+'"><strong>'+esc(u.username)+'</strong><span>'+esc(u.name||'-')+(u.contact?' · '+esc(u.contact):'')+' · 积分 '+Number(u.credits||0).toFixed(0)+(String(u.status||'enabled')==='disabled'?' · 已禁用':'')+'</span></button>').join('');
+    list.classList.add('show');
+    $$('.adopt-user-item',list).forEach(btn=>btn.onclick=()=>{ input.value=btn.dataset.username; list.classList.remove('show'); });
+  };
+  input.addEventListener('focus',paint);
+  input.addEventListener('input',paint);
+  input.addEventListener('blur',()=>setTimeout(()=>list.classList.remove('show'),160));
+  input.addEventListener('keydown',e=>{
+    const items=$$('.adopt-user-item',list);
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      if(!items.length) return;
+      e.preventDefault();
+      activeIndex=Math.max(0,Math.min(items.length-1,activeIndex+(e.key==='ArrowDown'?1:-1)));
+      items.forEach((b,i)=>b.classList.toggle('active',i===activeIndex));
+      items[activeIndex].scrollIntoView({block:'nearest'});
+    }else if(e.key==='Enter'&&activeIndex>=0&&items[activeIndex]){
+      e.preventDefault();
+      input.value=items[activeIndex].dataset.username;
+      list.classList.remove('show');
+    }else if(e.key==='Escape'){
+      list.classList.remove('show');
+    }
+  });
+}
+
 // ==================== 事件绑定 ====================
 function bindEvents(){
   // 筛选
@@ -606,7 +702,7 @@ function bindEvents(){
     localStorage.setItem('dns_sidebar_collapsed', S.sidebarCollapsed ? '1' : '0');
     $('#adminApp').classList.toggle('sidebar-collapsed', S.sidebarCollapsed);
     $('#sidebarToggle').title = S.sidebarCollapsed ? '展开侧栏' : '收起侧栏';
-    $('#sidebarToggle').textContent = S.sidebarCollapsed ? '>' : '<';
+    $('#sidebarToggle').innerHTML = svgIcon(S.sidebarCollapsed ? 'chevronRight' : 'chevronLeft');
   });
 
   // 批量选择
@@ -638,6 +734,29 @@ function bindEvents(){
   $('.js-domain-delete')?.addEventListener('click',()=>batchOperate('domain','delete'));
   $('.js-record-pause')?.addEventListener('click',()=>batchOperate('record','pause'));
   $('.js-record-delete')?.addEventListener('click',()=>batchOperate('record','delete'));
+
+  $('.js-gen-cards')?.addEventListener('click',()=>{
+    openModal('生成充值卡密',formFields([
+      {label:'生成数量（1-200）',name:'count',type:'number',value:10},
+      {label:'每张面值（积分）',name:'credits',type:'number',value:100},
+      {label:'批次备注',name:'batch',placeholder:'留空自动生成，例如 双11活动'}
+    ]),async data=>{
+      const res=await api('/api/redeem-cards',{method:'POST',body:JSON.stringify({count:Number(data.count)||1,credits:Number(data.credits)||0,batch:data.batch||''})});
+      S.generatedCodes=res.codes||[];
+      toast('已生成 '+S.generatedCodes.length+' 张卡密');
+    });
+  });
+  $('.js-copy-codes')?.addEventListener('click',async()=>{
+    const text=S.generatedCodes.join('\n');
+    try{ await navigator.clipboard.writeText(text); toast('已复制 '+S.generatedCodes.length+' 张卡密'); }
+    catch(e){ const box=$('#generatedCodesBox'); if(box){box.focus();box.select();} toast('已选中，请手动复制'); }
+  });
+  $('.js-clear-codes')?.addEventListener('click',()=>{ S.generatedCodes=[]; renderView(); });
+  $$('.js-void-card').forEach(b=>b.onclick=async()=>{
+    if(!confirm('确认作废该卡密？作废后不可恢复。')) return;
+    try{ await api('/api/redeem-cards/'+encodeURIComponent(b.dataset.id),{method:'DELETE'}); loadData(); toast('已作废'); }
+    catch(e){ toast(e.message); }
+  });
 
   $$('.js-edit-tenant').forEach(b=>b.onclick=()=>{
     const u=(S.data.tenantUsers||[]).find(x=>x.username===b.dataset.username);
@@ -703,9 +822,22 @@ function bindEvents(){
       if(d.success===false){
         toast('同步失败：'+(d.error||'未知错误'));
       }else{
-        toast('同步完成：获取'+(d.totalFetched??0)+'个域名，新增'+(d.addedCount??0)+'个');
+        toast('同步完成：域名 '+(d.totalFetched??0)+' 个（新增 '+(d.addedCount??0)+'），解析新增 '+(d.recordAdded??0)+' 条');
       }
-    }).catch(e=>toast('同步失败：'+e.message)).finally(()=>{btn.textContent='同步';btn.disabled=false;});
+    }).catch(e=>toast('同步失败：'+e.message)).finally(()=>{btn.textContent='同步域名';btn.disabled=false;});
+  });
+
+  // 仅同步解析记录
+  $$('.js-sync-records').forEach(b=>b.onclick=()=>{
+    const btn=b;btn.textContent='同步中...';btn.disabled=true;
+    api('/api/platform-accounts/'+b.dataset.id+'/sync',{method:'POST',body:JSON.stringify({action:'syncRecords'})}).then(d=>{
+      loadData();
+      if(d.success===false){
+        toast('同步失败：'+(d.error||'未知错误'));
+      }else{
+        toast('解析同步完成：扫描 '+(d.domainCount??0)+' 个域名，新增 '+(d.added??0)+' 条，跳过 '+(d.skipped??0)+' 条'+(d.failed?('，失败 '+d.failed):''));
+      }
+    }).catch(e=>toast('同步失败：'+e.message)).finally(()=>{btn.textContent='同步解析';btn.disabled=false;});
   });
   
   // 新增账号
@@ -738,7 +870,7 @@ function bindEvents(){
   $$('.js-edit-domain').forEach(b=>b.onclick=()=>{
     const d=S.data.domains.find(x=>x.id===b.dataset.id);
     openModal('编辑域名',formFields([
-      {label:'域名',name:'domain',value:d.domain},{label:'分组',name:'group',value:d.group},{label:'状态',name:'status',type:'select',value:d.status,options:[['active','正常'],['paused','暂停'],['expired','过期']]},{label:'月租金(元)',name:'pricePerMonth',type:'number',value:d.pricePerMonth||29},{label:'备注',name:'remark',value:d.remark,full:true}
+      {label:'域名',name:'domain',value:d.domain},{label:'分组',name:'group',value:d.group},{label:'状态',name:'status',type:'select',value:d.status,options:[['active','正常'],['paused','暂停'],['expired','过期']]},{label:'月租金(元)',name:'pricePerMonth',type:'number',value:d.pricePerMonth??29},{label:'备注',name:'remark',value:d.remark,full:true}
     ]),data=>api('/api/domains/'+d.id,{method:'PATCH',body:JSON.stringify(data)}));
   });
 
@@ -763,13 +895,41 @@ function bindEvents(){
     const r=S.data.records.find(x=>x.id===b.dataset.id);
     const domainId = r.domainId || r.domain_id;
     openModal('编辑解析记录',formFields([
-      {label:'所属域名',name:'domainId',type:'select',value:domainId,options:S.data.domains.map(d=>[d.id,d.domain])},{label:'主机记录',name:'host',value:r.host},{label:'记录类型',name:'type',type:'select',value:r.type||'CNAME',options:dnsRecordOptions()},{label:'记录值',name:'value',value:r.value},{label:'TTL',name:'ttl',type:'number',value:r.ttl},{label:'状态',name:'status',type:'select',value:r.status,options:[['enabled','启用'],['paused','暂停']]},{label:'租户',name:'rentedTo',value:r.rentedTo||r.rented_to}
+      {label:'所属域名',name:'domainId',type:'select',value:domainId,options:S.data.domains.map(d=>[d.id,d.domain])},{label:'主机记录',name:'host',value:r.host},{label:'记录类型',name:'type',type:'select',value:r.type||'CNAME',options:dnsRecordOptions()},{label:'记录值',name:'value',value:r.value},{label:'TTL',name:'ttl',type:'number',value:r.ttl},{label:'状态',name:'status',type:'select',value:r.status,options:[['enabled','启用'],['paused','暂停']]},{label:'租户',name:'rentedTo',value:r.rentedTo||r.rented_to},{label:'到期时间（续费改这里，到期日当天仍有效）',name:'expiresAt',type:'date',value:String(r.expiresAt||r.expires_at||'').slice(0,10)}
     ]),data=>api('/api/records/'+r.id,{method:'PATCH',body:JSON.stringify(data)}));
+  });
+
+  // 绑定已有解析到租户（平台已存在该解析，但租户此前未归属）
+  $('.js-adopt-rec')?.addEventListener('click',()=>{
+    const domains=(S.data.domains||[]).filter(d=>d.status!=='deleted').map(d=>[d.id,d.domain]);
+    if(!domains.length){ toast('请先在「域名池」添加域名'); return; }
+    const hintDomain=domains[0][1];
+    openModal('绑定已有解析到租户','<div class="form-grid">'
+      +'<label>主域名<select name="domainId">'+domains.map(d=>'<option value="'+esc(d[0])+'">'+esc(d[1])+'</option>').join('')+'</select></label>'
+      +'<label>已存在的前缀（不含主域名）<input name="host" placeholder="例如 abc，对应 abc.'+esc(hintDomain)+'"></label>'
+      +'<label class="full adopt-tenant-field">租户账号'
+      +'<input name="tenant" id="adoptTenant" autocomplete="off" placeholder="输入账号 / 姓名 / 手机号搜索，或点下方候选">'
+      +'<div id="adoptTenantList" class="adopt-user-list"></div></label>'
+      +'<label>到期时间<input name="expiresAt" type="date"></label>'
+      +'<label>或按租期自动算（月）<input name="months" type="number" min="1" placeholder="留空则用上面的到期时间"></label>'
+      +'</div>',async data=>{
+      const res=await api('/api/records/adopt',{method:'POST',body:JSON.stringify({
+        domainId:data.domainId,
+        host:data.host,
+        tenant:data.tenant,
+        expiresAt:data.expiresAt||'',
+        months:Number(data.months)||0
+      })});
+      const r=res.record||{};
+      const dom=(domains.find(d=>d[0]===data.domainId)||['',hintDomain])[1];
+      toast((res.mode==='updated'?'已更新绑定：':'已绑定：')+(r.host||data.host)+'.'+dom+' → '+(r.tenant||data.tenant)+'，到期 '+(r.expiresAt||'-'));
+    });
+    bindTenantPicker();
   });
 
   // 删除解析
   $$('.js-del-rec').forEach(b=>b.onclick=()=>{
-    if(!confirm('确定删除该解析记录？')) return;
+    if(!confirm('确定删除该解析记录？\n\n将同步删除云端解析，客户立即失去服务，且【不退还已扣积分】（本站规则：已购解析不退款）。')) return;
     api('/api/records/'+b.dataset.id,{method:'DELETE'}).then(()=>{loadData();toast('已删除');}).catch(e=>toast(e.message));
   });
   
@@ -812,7 +972,8 @@ async function batchOperate(kind, action){
   if(!ids.length){toast('请先勾选要操作的数据');return;}
   const label = kind === 'domain' ? '域名' : '解析记录';
   const actionText = action === 'enable' ? '开启' : (action === 'pause' ? '暂停' : '删除');
-  if(!confirm('确定批量'+actionText+'选中的 '+ids.length+' 条'+label+'？')) return;
+  const tail = (kind==='record' && action==='delete') ? '\n\n将同步删除云端解析，且【不退还已扣积分】（本站规则：已购解析不退款）。' : '';
+  if(!confirm('确定批量'+actionText+'选中的 '+ids.length+' 条'+label+'？'+tail)) return;
   try{
     for(const id of ids){
       if(kind === 'domain'){

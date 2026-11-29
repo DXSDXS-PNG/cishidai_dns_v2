@@ -1,167 +1,222 @@
 <!doctype html>
 <html lang="zh-CN">
-<!-- 作者D先生微信（二次开发/开通域名违规检测功能/程序定制）：A1565182 -->
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>我的账户 - 二级域名租用</title>
-  <link rel="stylesheet" href="/tenant.css?v=20260610-notice1">
+  <link rel="stylesheet" href="/tenant.css?v=20261128-lens5">
 </head>
 <body class="app-initializing">
-  <main>
-    <section id="authView" class="auth-shell">
-      <div class="auth-copy">
-        <p class="eyebrow">租户入口</p>
-        <h1>注册或登录后进入用户控制台</h1>
-        <p>在控制台里选择主域名、提交解析租用申请，并查看账户、解析和订单状态。</p>
+<svg class="svg-sprite" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3.2-6.9"/><path d="M21 4v5h-5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 3.9 5.7 3.9 9S14.6 18.4 12 21c-2.6-2.6-3.9-5.7-3.9-9S9.4 5.6 12 3z"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M16 12h3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 14 18 8z"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h10"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6z"/><path d="M9 12l2.2 2.2L15.5 10"/></symbol>
+</svg>
+
+  <!-- ==================== 登录 / 注册 ==================== -->
+  <section id="authView" class="auth-shell">
+    <div class="auth-visual">
+      <span class="brand-pill"><svg class="ico" viewBox="0 0 24 24"><use href="#i-globe"/></svg> 二级域名租用</span>
+      <h1>注册后即可自助选购前缀、绑定解析、查看到期时间</h1>
+      <p>使用邮箱注册，注册完成后直接进入控制台。</p>
+    </div>
+
+    <div class="auth-panel">
+      <div class="auth-tabs">
+        <button id="loginTab" class="active" type="button">登录</button>
+        <button id="registerTab" type="button">注册</button>
       </div>
 
-      <div class="auth-panel">
-        <div class="auth-tabs">
-          <button id="loginTab" class="active" type="button">登录</button>
-          <button id="registerTab" type="button">注册</button>
-        </div>
-
-        <form id="loginForm" class="auth-form">
-          <label><span>账号</span><input name="username" autocomplete="username" required></label>
-          <label><span>密码</span><input name="password" type="password" autocomplete="current-password" required></label>
-          <p id="loginMsg" class="hint"></p>
-          <button type="submit" class="primary-btn">登录</button>
-        </form>
-
-        <form id="registerForm" class="auth-form hidden">
-          <label><span>账号</span><input name="username" minlength="3" maxlength="32" autocomplete="username" required></label>
-          <label><span>密码</span><input name="password" type="password" minlength="6" autocomplete="new-password" required></label>
-          <label><span>确认密码</span><input name="confirmPassword" type="password" minlength="6" autocomplete="new-password" required></label>
-          <p id="registerMsg" class="hint"></p>
-          <button type="submit" class="primary-btn">注册并进入控制台</button>
-        </form>
-      </div>
-    </section>
-
-    <section id="rentView" class="tenant-console hidden">
-      <aside class="console-sidebar">
-        <p class="sidebar-group">我的账户</p>
-        <button class="side-item active" type="button" data-panel="dashboardPanel"><span>控制台</span></button>
-        <button class="side-item" type="button" data-panel="domainsPanel"><span>解析管理</span></button>
-        <button class="side-item" type="button" data-panel="orderPanel"><span>充值积分</span></button>
-        <button class="side-item" type="button" data-panel="historyPanel"><span>使用记录</span></button>
-        <button class="side-item" type="button" data-panel="noticePanel"><span>消息通知</span></button>
-        <button class="side-item" type="button" data-panel="profilePanel"><span>个人资料</span></button>
-      </aside>
-
-      <div class="console-main">
-        <header class="console-topbar">
-          <div class="breadcrumb"><button id="menuToggle" type="button">☰</button><span>首页</span><em>/</em><span>我的账户</span><em>/</em><span>控制台</span></div>
-          <div class="user-bar">
-            <button id="fullscreenBtn" class="icon-btn" type="button">⛶</button>
-            <span id="topAvatar" class="avatar avatar-placeholder">👤</span>
-            <strong id="tenantName">租户</strong>
-            <button id="logoutBtn" class="logout-link" type="button">退出</button>
+      <form id="loginForm" class="auth-form">
+        <label><span>邮箱账号</span><input name="username" type="email" autocomplete="username" placeholder="you@example.com" required></label>
+        <label><span>密码</span><input name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required></label>
+        <label><span>验证码</span>
+          <div class="captcha-row">
+            <input name="captchaCode" id="captchaCode" type="text" inputmode="text" maxlength="4" autocomplete="off" placeholder="输入右侧 4 位字符" required>
+            <button type="button" class="captcha-img" id="captchaImgBtn" title="点击刷新验证码" aria-label="刷新验证码">
+              <img id="captchaImg" alt="验证码" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='132' height='44'><rect width='132' height='44' fill='%23eef4fb'/><text x='66' y='29' font-size='13' fill='%238a9bb0' text-anchor='middle'>加载中</text></svg>">
+            </button>
           </div>
-        </header>
+        </label>
+        <p id="loginMsg" class="hint"></p>
+        <button type="submit" class="primary-btn">登录</button>
+      </form>
 
-        <div class="console-scroll">
-          <section id="dashboardPanel" class="panel-section">
-            <div class="stat-grid">
-              <article class="stat-card"><span>积分余额</span><strong id="statCredits">0</strong></article>
-              <article class="stat-card"><span>解析数量</span><strong id="statRecords">0</strong></article>
-              <article class="stat-card"><span>用户名</span><strong id="statUsername">租户</strong></article>
+      <form id="registerForm" class="auth-form hidden">
+        <label><span>邮箱账号</span><input name="username" type="email" maxlength="64" autocomplete="username" placeholder="you@example.com" required></label>
+        <label><span>密码</span><input name="password" type="password" minlength="6" autocomplete="new-password" placeholder="至少 6 位" required></label>
+        <label><span>确认密码</span><input name="confirmPassword" type="password" minlength="6" autocomplete="new-password" placeholder="再输入一次" required></label>
+        <p id="registerMsg" class="hint"></p>
+        <button type="submit" class="primary-btn">注册并进入控制台</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ==================== 控制台 ==================== -->
+  <section id="rentView" class="app-shell hidden">
+    <aside id="appSidebar" class="app-sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-mark"><svg class="ico" viewBox="0 0 24 24"><use href="#i-globe"/></svg></span>
+        <div class="brand-text"><strong>域名租用</strong><span>租户控制台</span></div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" type="button" data-panel="dashboardPanel"><svg class="ico" viewBox="0 0 24 24"><use href="#i-grid"/></svg><span>控制台</span></button>
+        <button class="nav-item" type="button" data-panel="domainsPanel"><svg class="ico" viewBox="0 0 24 24"><use href="#i-globe"/></svg><span>解析管理</span></button>
+        <button class="nav-item" type="button" data-panel="orderPanel"><svg class="ico" viewBox="0 0 24 24"><use href="#i-wallet"/></svg><span>充值积分</span></button>
+        <button class="nav-item" type="button" data-panel="historyPanel"><svg class="ico" viewBox="0 0 24 24"><use href="#i-clock"/></svg><span>使用记录</span></button>
+        <button class="nav-item" type="button" data-panel="noticePanel"><svg class="ico" viewBox="0 0 24 24"><use href="#i-bell"/></svg><span>消息通知</span></button>
+        <button class="nav-item" type="button" data-panel="profilePanel"><svg class="ico" viewBox="0 0 24 24"><use href="#i-user"/></svg><span>个人资料</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <span id="sideAvatar" class="avatar avatar-placeholder"><svg class="ico" viewBox="0 0 24 24"><use href="#i-user"/></svg></span>
+        <div class="foot-info"><strong id="tenantName">租户</strong><span id="sideCredits">0 积分</span></div>
+        <button id="logoutBtn" class="icon-btn" type="button" title="退出登录" aria-label="退出登录"><svg class="ico" viewBox="0 0 24 24"><use href="#i-logout"/></svg></button>
+      </div>
+    </aside>
+    <div id="sidebarMask" class="sidebar-mask" hidden></div>
+
+    <div class="app-body">
+      <header class="app-topbar">
+        <button id="menuToggle" class="icon-btn menu-toggle" type="button" aria-label="打开菜单"><svg class="ico" viewBox="0 0 24 24"><use href="#i-menu"/></svg></button>
+        <h1 id="crumbTitle">控制台</h1>
+        <div class="top-actions">
+          <button id="fullscreenBtn" class="icon-btn" type="button" aria-label="全屏"><svg class="ico" viewBox="0 0 24 24"><use href="#i-expand"/></svg></button>
+          <span id="topAvatar" class="avatar avatar-placeholder"><svg class="ico" viewBox="0 0 24 24"><use href="#i-user"/></svg></span>
+        </div>
+      </header>
+
+      <main class="app-content">
+        <!-- 控制台 -->
+        <section id="dashboardPanel" class="panel-section active">
+          <div class="hero-card">
+            <div>
+              <p class="hero-eyebrow">欢迎回来</p>
+              <h2>你好，<span id="heroName">租户</span></h2>
+              <p class="hero-sub">在这里查看账户状态、管理解析，或者直接开始租用新的二级域名。</p>
             </div>
+            <button class="primary-btn hero-cta" type="button" data-panel="domainsPanel">去租用域名</button>
+          </div>
 
-            <div class="quick-panel">
-              <button class="quick-card" type="button" data-panel="domainsPanel"><i>▦</i><strong>解析管理</strong><span>选择主域名并创建解析</span></button>
-              <button class="quick-card" type="button" data-panel="orderPanel"><i>▰</i><strong>充值积分</strong><span>充值后用积分租赁域名</span></button>
-              <button class="quick-card" type="button" data-panel="historyPanel"><i>□</i><strong>使用记录</strong><span>查看充值和消费流水</span></button>
-              <button class="quick-card" type="button" data-panel="noticePanel"><i>✉</i><strong>消息通知</strong><span>查看平台提醒和公告</span></button>
-              <button class="quick-card" type="button" data-panel="profilePanel"><i>●</i><strong>个人资料</strong><span>管理账号资料和密码</span></button>
-            </div>
-          </section>
+          <div class="stat-grid">
+            <article class="stat-card"><span>积分余额</span><strong id="statCredits">0</strong><em>积分</em></article>
+            <article class="stat-card"><span>解析数量</span><strong id="statRecords">0</strong><em>条</em></article>
+            <article class="stat-card"><span>登录账号</span><strong id="statUsername" class="stat-text">租户</strong></article>
+          </div>
 
-<section id="domainsPanel" class="board-card panel-section">
-            <div class="board-head"><h2>域名列表</h2><button id="reloadBtn" class="outline-btn" type="button">↻ 刷新</button></div>
+          <div class="quick-panel">
+            <button class="quick-card" type="button" data-panel="domainsPanel"><i><svg class="ico" viewBox="0 0 24 24"><use href="#i-globe"/></svg></i><strong>解析管理</strong><span>选择主域名并创建解析</span></button>
+            <button class="quick-card" type="button" data-panel="orderPanel"><i><svg class="ico" viewBox="0 0 24 24"><use href="#i-wallet"/></svg></i><strong>充值积分</strong><span>充值后用积分租赁域名</span></button>
+            <button class="quick-card" type="button" data-panel="historyPanel"><i><svg class="ico" viewBox="0 0 24 24"><use href="#i-clock"/></svg></i><strong>使用记录</strong><span>查看充值和消费流水</span></button>
+            <button class="quick-card" type="button" data-panel="noticePanel"><i><svg class="ico" viewBox="0 0 24 24"><use href="#i-bell"/></svg></i><strong>消息通知</strong><span>查看平台提醒和公告</span></button>
+          </div>
+
+          <div class="board-card">
+            <h2>账户概览</h2>
+            <dl class="overview-list">
+              <div><dt>登录账号</dt><dd id="overviewUsername">租户</dd></div>
+              <div><dt>积分余额</dt><dd id="overviewCredits">0</dd></div>
+              <div><dt>解析数量</dt><dd id="overviewRecords">0</dd></div>
+              <div><dt>联系方式</dt><dd id="overviewContact">-</dd></div>
+            </dl>
+          </div>
+        </section>
+
+        <!-- 解析管理 -->
+        <section id="domainsPanel" class="panel-section">
+          <div class="board-card">
+            <div class="board-head"><h2>可租主域名</h2><button id="reloadBtn" class="outline-btn" type="button"><svg class="ico" viewBox="0 0 24 24"><use href="#i-refresh"/></svg> 刷新</button></div>
             <div id="domainGrid" class="domain-grid"></div>
-          </section>
+          </div>
 
-          <section id="orderPanel" class="rent-workspace panel-section">
-            <div class="board-card balance-panel">
-              <h2>充值积分</h2>
-              <div class="balance-row">
-                <div><span>当前积分</span><strong id="currentBalance">0</strong></div>
-                <form id="rechargeForm" class="recharge-form">
-                  <input id="rechargeAmount" type="number" min="1" step="1" placeholder="充值积分数量">
-                  <button type="submit" class="primary-btn">立即充值</button>
-                </form>
-              </div>
+          <div class="board-card">
+            <div class="board-head"><h2>我的解析</h2><button id="historyRefresh" class="outline-btn" type="button"><svg class="ico" viewBox="0 0 24 24"><use href="#i-refresh"/></svg> 刷新</button></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>完整域名</th><th>类型</th><th>解析目标</th><th>状态</th><th>到期时间</th><th>操作</th></tr></thead>
+                <tbody id="recentRows"><tr><td colspan="6" class="empty-cell">暂无数据</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 充值积分 -->
+        <section id="orderPanel" class="panel-section">
+          <div class="board-card balance-panel">
+            <div class="balance-head">
+              <div><span>当前积分</span><strong id="currentBalance">0</strong></div>
+              <p>积分用于租用二级域名，1 积分抵扣 1 元</p>
+            </div>
+            <div class="recharge-block">
+              <h3>在线充值</h3>
+              <form id="rechargeForm" class="recharge-form">
+                <input id="rechargeAmount" type="number" min="1" step="1" placeholder="充值积分数量">
+                <button type="submit" class="primary-btn">立即充值</button>
+              </form>
               <p id="rechargeMsg" class="hint"></p>
             </div>
-          </section>
-
-          <section class="two-column">
-            <div id="historyPanel" class="board-card panel-section">
-              <div class="board-head"><h2>最近解析</h2><button id="historyRefresh" class="outline-btn" type="button">↻ 刷新</button></div>
-              <div class="table-wrap">
-                <table>
-                  <thead><tr><th>解析ID</th><th>完整域名</th><th>类型</th><th>状态</th><th>到期时间</th></tr></thead>
-                  <tbody id="recentRows"><tr><td colspan="5" class="empty-cell">暂无数据</td></tr></tbody>
-                </table>
-              </div>
+            <div class="recharge-block">
+              <h3>卡密兑换</h3>
+              <form id="redeemForm" class="recharge-form">
+                <input id="redeemCode" type="text" autocomplete="off" placeholder="输入卡密，如 ABCD-EFGH-JKLM-PQRS">
+                <button type="submit" class="primary-btn">卡密兑换</button>
+              </form>
+              <p id="redeemMsg" class="hint"></p>
             </div>
+          </div>
+        </section>
 
-            <aside id="accountOverviewPanel" class="board-card account-card panel-section">
-              <h2>账户概览</h2>
-              <dl>
-                <div><dt>用户名</dt><dd id="overviewUsername">租户</dd></div>
-                <div><dt>积分余额</dt><dd id="overviewCredits">0</dd></div>
-                <div><dt>解析数量</dt><dd id="overviewRecords">0</dd></div>
-                <div><dt>联系方式</dt><dd id="overviewContact">-</dd></div>
-              </dl>
-              <section class="credit-log-panel">
-                <h3>积分记录</h3>
-                <div id="creditLogList" class="credit-log-list">
-                  <div class="credit-empty">暂无积分记录</div>
-                </div>
-              </section>
-            </aside>
-          </section>
+        <!-- 使用记录 -->
+        <section id="historyPanel" class="panel-section">
+          <div class="board-card credit-log-panel">
+            <h2>积分记录</h2>
+            <div id="creditLogList" class="credit-log-list"><div class="credit-empty">暂无积分记录</div></div>
+          </div>
+        </section>
 
-          <section id="noticePanel" class="board-card panel-section">
-            <div class="board-head"><h2>公告列表</h2><button id="noticeRefresh" class="outline-btn" type="button">↻ 刷新</button></div>
+        <!-- 消息通知 -->
+        <section id="noticePanel" class="panel-section">
+          <div class="board-card">
+            <div class="board-head"><h2>公告列表</h2><button id="noticeRefresh" class="outline-btn" type="button"><svg class="ico" viewBox="0 0 24 24"><use href="#i-refresh"/></svg> 刷新</button></div>
             <div id="noticeList" class="notice-list"><div class="empty-line">暂无公告</div></div>
-          </section>
+          </div>
+        </section>
 
-          <section id="profilePanel" class="profile-layout panel-section">
+        <!-- 个人资料 -->
+        <section id="profilePanel" class="panel-section">
+          <div class="profile-layout">
             <aside class="profile-summary-card">
               <label class="profile-avatar-uploader" title="点击更换头像">
                 <input id="avatarInput" type="file" accept="image/*">
-                <span id="profileAvatarPreview" class="profile-avatar-large avatar-placeholder">👤</span>
+                <span id="profileAvatarPreview" class="profile-avatar-large avatar-placeholder"><svg class="ico" viewBox="0 0 24 24"><use href="#i-user"/></svg></span>
                 <em>更换头像</em>
               </label>
               <h2 id="profileCardName">租户</h2>
               <p id="profileCardUsername">租户</p>
-              <div class="profile-badges">
-                <span>账号正常</span>
-                <span>邮箱待验证</span>
-              </div>
-              <div class="profile-bind-grid">
-                <div><strong>已绑定</strong><span>邮箱</span></div>
-                <div><strong>未绑定</strong><span>手机</span></div>
-              </div>
+              <div class="profile-badges"><span>账号正常</span><span>邮箱登录</span></div>
               <dl class="profile-meta-list">
-                <div><dt>用户名</dt><dd id="profileMetaUsername">租户</dd></div>
+                <div><dt>登录账号</dt><dd id="profileMetaUsername">租户</dd></div>
                 <div><dt>邮箱</dt><dd id="profileMetaEmail">-</dd></div>
-                <div><dt>角色</dt><dd>普通角色</dd></div>
+                <div><dt>角色</dt><dd>普通租户</dd></div>
                 <div><dt>创建日期</dt><dd id="profileMetaCreated">-</dd></div>
               </dl>
             </aside>
 
             <section class="profile-form-card">
               <div class="profile-form-head">
-                <div>
-                  <h2>个人资料</h2>
-                  <p>管理登录身份、联系方式和账号密码</p>
-                </div>
-                <span class="mail-status">邮箱验证已开启</span>
+                <div><h2>个人资料</h2><p>管理联系方式与登录密码</p></div>
               </div>
               <div class="profile-tabs">
                 <button class="active" type="button" data-profile-tab="base">基本资料</button>
@@ -169,56 +224,68 @@
               </div>
               <form id="profileForm" class="profile-form">
                 <label><span><b>*</b> 用户名</span><input id="profileUsernameInput" readonly></label>
-                <label><span>用户昵称</span><input id="profileNameInput" maxlength="60"></label>
-                <label><span>手机号码</span><input id="profilePhoneInput" maxlength="30"></label>
-                <label><span>邮箱</span><input id="profileEmailInput" maxlength="80"></label>
-                <div class="profile-actions">
-                  <button type="submit" class="primary-btn">保存</button>
-                  <button type="button" class="danger-btn" data-panel="dashboardPanel">关闭</button>
-                </div>
+                <label><span>用户昵称</span><input id="profileNameInput" maxlength="60" placeholder="显示名称"></label>
+                <label><span>手机号码</span><input id="profilePhoneInput" maxlength="30" placeholder="选填"></label>
+                <label><span>邮箱</span><input id="profileEmailInput" maxlength="80" placeholder="选填"></label>
+                <div class="profile-actions"><button type="submit" class="primary-btn">保存资料</button></div>
                 <p id="profileMsg" class="hint"></p>
               </form>
               <form id="passwordForm" class="profile-form hidden">
                 <label><span>当前密码</span><input name="currentPassword" type="password" autocomplete="current-password" required></label>
                 <label><span>新密码</span><input name="newPassword" type="password" minlength="6" autocomplete="new-password" required></label>
                 <label><span>确认新密码</span><input name="confirmPassword" type="password" minlength="6" autocomplete="new-password" required></label>
-                <div class="profile-actions">
-                  <button type="submit" class="primary-btn">保存</button>
-                  <button type="button" class="danger-btn" data-panel="dashboardPanel">关闭</button>
-                </div>
+                <div class="profile-actions"><button type="submit" class="primary-btn">更新密码</button></div>
                 <p id="passwordMsg" class="hint"></p>
               </form>
             </section>
-          </section>
-        </div>
-      </div>
-    </section>
-  </main>
+          </div>
+        </section>
+      </main>
+    </div>
+  </section>
 
   <div id="rentModal" class="tenant-modal hidden">
     <div class="tenant-modal-backdrop" data-close-rent></div>
     <section class="tenant-modal-dialog order-panel" role="dialog" aria-modal="true" aria-labelledby="rentModalTitle">
       <div class="tenant-modal-head">
-        <div>
-          <h2 id="rentModalTitle">积分租赁域名</h2>
-          <p class="resolve-notice">提交后系统会按你填写的记录类型和值创建 DNS 解析，请确认记录值准确无误。</p>
-        </div>
-        <button class="tenant-modal-close" type="button" data-close-rent>×</button>
+        <div><h2 id="rentModalTitle">租用二级域名</h2><p class="resolve-notice">提交后系统按你填写的类型和值创建 DNS 解析，请确认无误。</p></div>
+        <button class="tenant-modal-close" type="button" data-close-rent aria-label="关闭"><svg class="ico" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
       </div>
       <form id="rentForm">
         <label><span>选择主域名</span><select name="domainId" id="domainSelect"></select></label>
-        <label><span>二级前缀</span><div class="host-row"><input name="host" id="hostInput" placeholder="例如 brand001" required><button type="button" id="checkBtn">查重</button></div></label>
+        <label><span>二级前缀</span><div class="host-row"><input name="host" id="hostInput" placeholder="例如 brand001" required><button type="button" id="checkBtn" class="outline-btn">查重</button></div></label>
         <p id="checkResult" class="hint">提交租赁时会自动查重。</p>
-        <div class="split"><label><span>租期</span><select name="months" id="monthsSelect"><option value="1" selected>1 个月</option><option value="3">3 个月</option><option value="6">6 个月</option><option value="12">12 个月</option></select></label><label><span>解析类型</span><select name="recordType"><option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option><option>TXT</option><option>NS</option><option>SRV</option><option>CAA</option></select></label></div>
+        <div class="split">
+          <label><span>租期</span><select name="months" id="monthsSelect"><option value="1" selected>1 个月</option><option value="3">3 个月</option><option value="6">6 个月</option><option value="12">12 个月</option></select></label>
+          <label><span>解析类型</span><select name="recordType"><option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option><option>TXT</option><option>NS</option><option>SRV</option><option>CAA</option></select></label>
+        </div>
         <input type="hidden" name="payType" value="credits">
         <label><span>解析目标</span><input name="recordValue" placeholder="IP 或 CNAME 目标" required></label>
         <div class="quote"><span>扣除积分</span><strong id="priceText">0</strong></div>
+        <p class="hint">月租到期日当天仍可正常解析，次日起自动暂停并保留 10 天，逾期未续费将释放该前缀；<strong>已购解析不支持退款</strong>，提交前请确认前缀与解析目标无误。</p>
         <button type="submit" class="primary-btn">使用积分租赁</button>
       </form>
       <div id="orderResult" class="order-result hidden"></div>
     </section>
   </div>
 
-  <script src="/tenant.js?v=20260611-notices2"></script>
+  <div id="recordModal" class="tenant-modal hidden">
+    <div class="tenant-modal-backdrop" data-close-record></div>
+    <section class="tenant-modal-dialog order-panel" role="dialog" aria-modal="true" aria-labelledby="recordModalTitle">
+      <div class="tenant-modal-head">
+        <div><h2 id="recordModalTitle">修改解析</h2><p class="resolve-notice">前缀不可修改；同一前缀只保留一种地址类解析。</p></div>
+        <button class="tenant-modal-close" type="button" data-close-record aria-label="关闭"><svg class="ico" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      </div>
+      <form id="recordEditForm">
+        <label><span>完整域名（前缀不可改）</span><input id="recordFullDomain" readonly></label>
+        <label><span>解析类型</span><select name="recordType" id="recordTypeSelect"><option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option><option>TXT</option><option>NS</option><option>SRV</option><option>CAA</option></select></label>
+        <label><span>解析目标</span><input name="recordValue" id="recordValueInput" placeholder="IP 或 CNAME 目标" required></label>
+        <p id="recordEditMsg" class="hint"></p>
+        <button type="submit" class="primary-btn">保存修改</button>
+      </form>
+    </section>
+  </div>
+
+  <script src="/tenant.js?v=20261129-creditfix3"></script>
 </body>
 </html>

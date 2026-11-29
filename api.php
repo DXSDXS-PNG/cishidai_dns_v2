@@ -9,7 +9,7 @@ error_reporting(0);
 ini_set('display_errors', '0');
 
 define('ROOT', __DIR__);
-define('JWT_SECRET', 'dns_system_jwt_secret_key_2026');
+define('JWT_SECRET', 'a3d7c97b39fed3f73b7bcbc79bbd1e2378a1dab4cfa86c29409f101138d4f744');
 
 if (!file_exists(ROOT . '/db_config.php')) {
     sendJson(500, ['error' => '缺少数据库配置文件 db_config.php']);
@@ -255,8 +255,41 @@ function md5Sign(array $params, string $key): string {
     return md5(implode('&', $pairs) . $key);
 }
 
-function ensureTenantCreditTables(): bool {
+/**
+ * 当前连接是否处于事务中（安全版本）。
+ * 用途：MySQL 的 DDL（CREATE/ALTER TABLE）会隐式提交事务，
+ * 若在订单/扣积分事务内部执行建表语句，会让后续 rollBack 失效——
+ * 表现为"积分已扣、订单已 paid，但解析没建成"，客户直接损失钱。
+ * 因此所有 ensure* 建表函数在事务中一律跳过 DDL。
+ */
+function dbInTransactionSafely(): bool {
     if (!isDbAvailable()) return false;
+    try {
+        return db()->inTransaction();
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+/**
+ * 到期时间归一化。records.expires_at 是 DATE 类型（只能存日期），
+ * 到期判定用 `expires_at < CURDATE()`，即**到期日当天仍可正常解析，次日凌晨才暂停**。
+ * 这里统一截成 YYYY-MM-DD：带时分秒的值在严格模式（STRICT_TRANS_TABLES）下会直接报错，
+ * 导致客户下单失败，所以不能依赖 MySQL 的隐式截断。
+ */
+function normalizeExpiresAt($value): ?string {
+    $value = trim((string)$value);
+    if ($value === '') return null;
+    if (preg_match('/^(\d{4}-\d{2}-\d{2})/', $value, $m)) return $m[1];
+    return $value;
+}
+
+function ensureTenantCreditTables(): bool {
+    static $ready = null;
+    if ($ready !== null) return $ready;
+    $ready = false;
+    if (!isDbAvailable()) return $ready;
+    if (dbInTransactionSafely()) return true;
     try {
         db()->exec("CREATE TABLE IF NOT EXISTS tenant_credits (
             username VARCHAR(80) NOT NULL PRIMARY KEY,
@@ -273,14 +306,109 @@ function ensureTenantCreditTables(): bool {
             created_at DATETIME DEFAULT NULL,
             KEY idx_username (username)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        return true;
+        $ready = true;
+    } catch (Throwable $e) {
+        $ready = false;
+    }
+    return $ready;
+}
+
+/* ==================== 图形验证码 ==================== */
+
+function ensureCaptchaTable(): bool {
+    static $done = null;
+    if ($done !== null) return $done;
+    $done = false;
+    if (!isDbAvailable()) return $done;
+    try {
+        db()->exec("CREATE TABLE IF NOT EXISTS captchas (
+            id VARCHAR(32) NOT NULL PRIMARY KEY,
+            code VARCHAR(8) NOT NULL,
+            expires_at DATETIME NOT NULL,
+            created_at DATETIME DEFAULT NULL,
+            KEY idx_expires (expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        db()->exec("DELETE FROM captchas WHERE expires_at < NOW()");
+        $done = true;
+    } catch (Throwable $e) {
+    }
+    return $done;
+}
+
+function createCaptchaImage(): array {
+    ensureCaptchaTable();
+    $alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    $code = '';
+    for ($i = 0; $i < 4; $i++) $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+    $id = bin2hex(random_bytes(16));
+    if (isDbAvailable()) {
+        try {
+            db()->prepare("INSERT INTO captchas (id, code, expires_at, created_at) VALUES (?, ?, ?, ?)")
+                ->execute([$id, $code, date('Y-m-d H:i:s', time() + 300), now()]);
+        } catch (Throwable $e) {
+        }
+    }
+    $w = 132;
+    $h = 44;
+    $img = imagecreatetruecolor($w, $h);
+    $bg = imagecolorallocate($img, 245, 250, 255);
+    imagefilledrectangle($img, 0, 0, $w, $h, $bg);
+    for ($i = 0; $i < 5; $i++) {
+        $lineColor = imagecolorallocate($img, random_int(185, 215), random_int(205, 232), random_int(228, 246));
+        imageline($img, random_int(0, $w), random_int(0, $h), random_int(0, $w), random_int(0, $h), $lineColor);
+    }
+    for ($i = 0; $i < 130; $i++) {
+        $dotColor = imagecolorallocate($img, random_int(160, 205), random_int(180, 220), random_int(205, 240));
+        imagesetpixel($img, random_int(0, $w - 1), random_int(0, $h - 1), $dotColor);
+    }
+    $font = null;
+    foreach ([
+        '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf',
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+        '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf'
+    ] as $candidate) {
+        if (is_file($candidate)) { $font = $candidate; break; }
+    }
+    for ($i = 0; $i < strlen($code); $i++) {
+        $color = imagecolorallocate($img, random_int(20, 60), random_int(60, 105), random_int(115, 185));
+        $x = 14 + $i * 29;
+        if ($font) {
+            imagettftext($img, random_int(19, 22), random_int(-11, 11), $x, random_int(29, 37), $color, $font, $code[$i]);
+        } else {
+            imagestring($img, 5, $x, 13, $code[$i], $color);
+        }
+    }
+    ob_start();
+    imagepng($img);
+    $png = (string)ob_get_clean();
+    imagedestroy($img);
+    return ['id' => $id, 'image' => 'data:image/png;base64,' . base64_encode($png)];
+}
+
+function verifyCaptcha(string $id, string $code): bool {
+    $id = trim($id);
+    $code = strtoupper(trim($code));
+    if ($id === '' || $code === '') return false;
+    if (!isDbAvailable() || !ensureCaptchaTable()) return false;
+    try {
+        $stmt = db()->prepare("SELECT code, expires_at FROM captchas WHERE id = ? LIMIT 1");
+        $stmt->execute([$id]);
+        $row = $stmt->fetch();
+        if (!$row) return false;
+        db()->prepare("DELETE FROM captchas WHERE id = ?")->execute([$id]);
+        if (strtotime((string)$row['expires_at']) < time()) return false;
+        return strtoupper(trim((string)$row['code'])) === $code;
     } catch (Throwable $e) {
         return false;
     }
 }
 
 function ensureTenantUserTables(): bool {
-    if (!isDbAvailable()) return false;
+    static $ready = null;
+    if ($ready !== null) return $ready;
+    $ready = false;
+    if (!isDbAvailable()) return $ready;
+    if (dbInTransactionSafely()) return true;
     try {
         $pdo = db();
         $pdo->exec("CREATE TABLE IF NOT EXISTS tenant_users (
@@ -298,18 +426,144 @@ function ensureTenantUserTables(): bool {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         foreach ([
             "ALTER TABLE tenant_users ADD COLUMN password VARCHAR(32) DEFAULT NULL AFTER username",
+            "ALTER TABLE tenant_users ADD COLUMN session_token VARCHAR(64) DEFAULT NULL",
+            "ALTER TABLE tenant_users ADD COLUMN session_expires_at DATETIME DEFAULT NULL",
+            "ALTER TABLE tenant_users ADD KEY idx_session_token (session_token)"
         ] as $sql) {
             try {
                 $pdo->exec($sql);
             } catch (Throwable $e) {
             }
         }
-        return true;
+        $ready = true;
     } catch (Throwable $e) {
-        return false;
+        $ready = false;
     }
+    return $ready;
 }
 
+
+function ensureRedeemCardTables(): bool {
+    static $ready = null;
+    if ($ready !== null) return $ready;
+    $ready = false;
+    if (!isDbAvailable()) return $ready;
+    if (dbInTransactionSafely()) return true;
+    try {
+        db()->exec("CREATE TABLE IF NOT EXISTS redeem_cards (
+            id VARCHAR(30) NOT NULL PRIMARY KEY,
+            code VARCHAR(40) NOT NULL,
+            credits DECIMAL(12,2) NOT NULL DEFAULT 0,
+            status VARCHAR(16) NOT NULL DEFAULT 'unused',
+            batch VARCHAR(40) DEFAULT NULL,
+            created_by VARCHAR(80) DEFAULT NULL,
+            created_at DATETIME DEFAULT NULL,
+            used_by VARCHAR(80) DEFAULT NULL,
+            used_at DATETIME DEFAULT NULL,
+            UNIQUE KEY uk_code (code),
+            KEY idx_status (status),
+            KEY idx_batch (batch)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $ready = true;
+    } catch (Throwable $e) {
+        $ready = false;
+    }
+    return $ready;
+}
+
+function genRedeemCode(): string {
+    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    $groups = [];
+    for ($g = 0; $g < 4; $g++) {
+        $part = '';
+        for ($i = 0; $i < 4; $i++) $part .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        $groups[] = $part;
+    }
+    return implode('-', $groups);
+}
+
+function normalizeRedeemCode(string $code): string {
+    $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $code) ?? '');
+    return strlen($code) === 16 ? implode('-', str_split($code, 4)) : $code;
+}
+
+function generateRedeemCards(int $count, float $credits, string $batch, string $createdBy): array {
+    if (!ensureRedeemCardTables()) throw new Exception('卡密表初始化失败，请联系管理员');
+    $count = max(1, min(200, $count));
+    if ($credits <= 0) throw new Exception('卡密面值必须大于 0');
+    if ($batch === '') $batch = 'B' . date('YmdHis');
+    $created = [];
+    $stmt = db()->prepare("INSERT INTO redeem_cards (id, code, credits, status, batch, created_by, created_at) VALUES (?, ?, ?, 'unused', ?, ?, ?)");
+    for ($i = 0; $i < $count; $i++) {
+        $tries = 0;
+        while (true) {
+            $code = genRedeemCode();
+            try {
+                $stmt->execute([genId('rc'), $code, $credits, $batch, $createdBy, now()]);
+                $created[] = $code;
+                break;
+            } catch (Throwable $e) {
+                if (++$tries >= 5) throw new Exception('卡密生成失败，请重试');
+            }
+        }
+    }
+    return ['batch' => $batch, 'count' => count($created), 'credits' => $credits, 'codes' => $created];
+}
+
+function listRedeemCards(int $limit = 200): array {
+    if (!ensureRedeemCardTables()) return [];
+    $limit = max(1, min(1000, $limit));
+    $rows = db()->query("SELECT * FROM redeem_cards ORDER BY created_at DESC LIMIT {$limit}")->fetchAll();
+    foreach ($rows as &$row) $row['credits'] = (float)$row['credits'];
+    return $rows;
+}
+
+function redeemCardForTenant(string $username, string $rawCode): array {
+    $username = strtolower(trim($username));
+    $code = normalizeRedeemCode($rawCode);
+    if ($username === '') throw new Exception('缺少用户账号');
+    if ($code === '') throw new Exception('请输入卡密');
+    if (!ensureRedeemCardTables()) throw new Exception('卡密表初始化失败，请联系管理员');
+    if (!ensureTenantUserTables()) throw new Exception('用户表初始化失败，请联系管理员');
+    ensureTenantCreditTables();
+
+    $tenant = getTenantUser($username);
+    if (!$tenant) throw new Exception('账号不存在，请先注册');
+    if (in_array((string)($tenant['status'] ?? ''), ['disabled', 'deleted'], true)) {
+        throw new Exception('账号已被停用，请联系管理员');
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare("SELECT * FROM redeem_cards WHERE code = ? FOR UPDATE");
+        $stmt->execute([$code]);
+        $card = $stmt->fetch();
+        if (!$card) throw new Exception('卡密不存在，请核对后重试');
+        if (($card['status'] ?? '') === 'used') throw new Exception('该卡密已被使用');
+        if (($card['status'] ?? '') === 'void') throw new Exception('该卡密已作废');
+
+        $upd = $pdo->prepare("UPDATE redeem_cards SET status = 'used', used_by = ?, used_at = ? WHERE id = ? AND status = 'unused'");
+        $upd->execute([$username, now(), $card['id']]);
+        if ($upd->rowCount() === 0) throw new Exception('该卡密已被使用');
+
+        $amount = (float)$card['credits'];
+        $tradeNo = 'R' . preg_replace('/[^A-Za-z0-9]/', '', $code);
+        $pdo->prepare("INSERT INTO tenant_credit_logs (id, username, trade_no, type, amount, remark, created_at) VALUES (?, ?, ?, 'redeem', ?, ?, ?)")
+            ->execute([genId('cl'), $username, $tradeNo, $amount, '卡密充值', now()]);
+        $pdo->prepare("INSERT INTO tenant_credits (username, credits, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE credits = credits + VALUES(credits), updated_at = VALUES(updated_at)")
+            ->execute([$username, $amount, now()]);
+
+        $stmt = $pdo->prepare("SELECT credits FROM tenant_credits WHERE username = ?");
+        $stmt->execute([$username]);
+        $credits = (float)($stmt->fetchColumn() ?: 0);
+        $pdo->commit();
+        return ['credits' => $credits, 'added' => $amount, 'code' => $code];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
 
 function tenantPasswordHash(string $password): string {
     return md5($password);
@@ -361,6 +615,52 @@ function upsertTenantUser(array $body, bool $allowStatus = false): array {
         ->execute([$username, now()]);
     return getTenantUser($username) ?: ['username' => $username, 'status' => $status, 'credits' => 0];
 }
+/**
+ * 读取当前请求携带的租户会话（请求头 X-Tenant-Token，兼容 ?tenantToken=）
+ */
+function currentTenantFromRequest(): ?array {
+    if (!isDbAvailable()) return null;
+    $token = '';
+    if (!empty($_SERVER['HTTP_X_TENANT_TOKEN'])) {
+        $token = trim((string)$_SERVER['HTTP_X_TENANT_TOKEN']);
+    }
+    if ($token === '' && !empty($_GET['tenantToken'])) {
+        $token = trim((string)$_GET['tenantToken']);
+    }
+    if ($token === '' || strlen($token) < 32) return null;
+    try {
+        if (!ensureTenantUserTables()) return null;
+        $stmt = db()->prepare("SELECT * FROM tenant_users WHERE session_token = ? AND status = 'enabled' LIMIT 1");
+        $stmt->execute([$token]);
+        $row = $stmt->fetch();
+        if (!$row) return null;
+        if (!empty($row['session_expires_at']) && strtotime((string)$row['session_expires_at']) < time()) return null;
+        return $row;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+function issueTenantToken(string $username): array {
+    $token = bin2hex(random_bytes(32));
+    $expires = date('Y-m-d H:i:s', time() + 30 * 86400);
+    db()->prepare("UPDATE tenant_users SET session_token = ?, session_expires_at = ? WHERE username = ?")
+        ->execute([$token, $expires, strtolower(trim($username))]);
+    return ['token' => $token, 'expiresAt' => $expires];
+}
+
+/**
+ * 校验调用方必须是该租户本人，返回会话行；不通过直接 401
+ */
+function requireTenantIdentity(string $username): array {
+    $tenant = currentTenantFromRequest();
+    if (!$tenant) sendJson(401, ['error' => '登录已过期，请重新登录']);
+    if (strtolower((string)$tenant['username']) !== strtolower(trim($username))) {
+        sendJson(403, ['error' => '无权操作该账号']);
+    }
+    return $tenant;
+}
+
 function getTenantUser(string $username): ?array {
     $username = strtolower(trim($username));
     if ($username === '' || !ensureTenantUserTables()) return null;
@@ -513,7 +813,7 @@ function applyTenantSpend(string $username, string $tradeNo, float $amount, stri
             $stmt = $pdo->prepare("SELECT credits FROM tenant_credits WHERE username = ? FOR UPDATE");
             $stmt->execute([$username]);
             $current = (float)($stmt->fetchColumn() ?: 0);
-            if ($current < $amount) {
+            if ($current + 0.000001 < $amount) {
                 throw new Exception('积分不足，请先充值积分');
             }
             $pdo->prepare("INSERT INTO tenant_credit_logs (id, username, trade_no, type, amount, remark, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -535,7 +835,7 @@ function applyTenantSpend(string $username, string $tradeNo, float $amount, stri
     }
 }
 
-function settlePaymentOrder(string $tradeNo): ?array {
+function settlePaymentOrder(string $tradeNo, ?float $notifyAmount = null): ?array {
     $tradeNo = trim($tradeNo);
     if ($tradeNo === '' || !isDbAvailable()) return null;
     $stmt = db()->prepare("SELECT * FROM orders WHERE trade_no = ?");
@@ -563,6 +863,15 @@ function settlePaymentOrder(string $tradeNo): ?array {
         $stmt->execute([$tradeNo]);
         $order = $stmt->fetch();
         if (!$order) return null;
+    }
+
+    // 金额校验：回调金额必须与订单金额一致，防止伪造低价支付
+    if ($notifyAmount !== null && $notifyAmount > 0) {
+        $orderAmount = (float)($order['amount'] ?? 0);
+        if (abs($notifyAmount - $orderAmount) > 0.01) {
+            addLog(null, '支付金额不匹配', (string)$tradeNo, 'failed', '回调 ' . $notifyAmount . ' / 订单 ' . $orderAmount);
+            return null;
+        }
     }
 
     $wasPaid = (($order['status'] ?? '') === 'paid');
@@ -617,7 +926,8 @@ function createAdminSession(array $admin): string {
 
 function validateAdminToken(string $token): ?array {
     if (!$token) return null;
-    if (isDbAvailable()) {
+    $dbOk = isDbAvailable();
+    if ($dbOk) {
         try {
             $stmt = db()->prepare("SELECT s.admin_id, a.username, a.name, a.role, a.status FROM admin_sessions s JOIN admins a ON s.admin_id = a.id WHERE s.token = ? AND s.expires_at > NOW() AND a.status = 'enabled'");
             $stmt->execute([$token]);
@@ -627,6 +937,8 @@ function validateAdminToken(string $token): ?array {
             }
         } catch (Throwable $e) {
         }
+        // 数据库可用时只认可 admin_sessions 中的会话令牌，禁止 JWT 回落
+        return null;
     }
     $payload = jwtDecode($token);
     if (!$payload) return null;
@@ -684,7 +996,7 @@ function httpRequest(string $url, array $options = []): array {
         $ch = curl_init($url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
         if ($headers) curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
         if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
@@ -705,8 +1017,8 @@ function httpRequest(string $url, array $options = []): array {
             'ignore_errors' => true
         ],
         'ssl' => [
-            'verify_peer' => false,
-            'verify_peer_name' => false
+            'verify_peer' => true,
+            'verify_peer_name' => true
         ]
     ]);
     $response = file_get_contents($url, false, $context);
@@ -948,6 +1260,591 @@ function addPlatformRecord(string $domainId, string $host, string $type, string 
     return null;
 }
 
+function platformAccountForDomain(string $domainId, ?PDO $pdo = null): ?array {
+    if (!$pdo && !isDbAvailable()) return null;
+    $pdo = $pdo ?: db();
+    $stmt = $pdo->prepare("SELECT d.id, d.domain, d.platform, d.platform_account_id, pa.access_key, pa.secret_key, pa.status AS account_status FROM domains d LEFT JOIN platform_accounts pa ON d.platform_account_id = pa.id WHERE d.id = ?");
+    $stmt->execute([$domainId]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+/**
+ * 把平台返回的“记录名”规范成子域名前缀
+ * 阿里云/DNSPod 有时返回 'gps'，有时返回 'gps.example.com'，甚至 'gps.example.com.example.com'
+ */
+function normalizeRecordHost(string $name, string $domainName): string {
+    $name = strtolower(trim($name));
+    $domainName = strtolower(trim($domainName));
+    if ($name === '' ) return '';
+    if ($domainName === '') return $name;
+    if ($name === $domainName) return '@';
+    $suffix = '.' . $domainName;
+    $guard = 0;
+    while ($guard++ < 3 && strlen($name) > strlen($suffix) && substr($name, -strlen($suffix)) === $suffix) {
+        $name = substr($name, 0, -strlen($suffix));
+    }
+    return $name;
+}
+
+function aliyunRecordExists(string $domainName, string $rr, string $accessKey, string $secretKey): ?bool {
+    $json = aliyunSignedRequest([
+        'Action' => 'DescribeDomainRecords',
+        'DomainName' => $domainName,
+        'RRKeyWord' => $rr,
+        'SearchMode' => 'EXACT',
+        'PageSize' => 500
+    ], $accessKey, $secretKey);
+    $items = $json['DomainRecords']['Record'] ?? [];
+    foreach ($items as $item) {
+        if (normalizeRecordHost((string)($item['RR'] ?? ''), $domainName) === strtolower($rr)) return true;
+    }
+    return false;
+}
+
+function tencentCloudRecordExists(string $domainName, string $rr, string $secretId, string $secretKey): ?bool {
+    $response = tencentCloudSignedRequest($secretId, $secretKey, 'DescribeRecordList', [
+        'Domain' => $domainName,
+        'Subdomain' => $rr
+    ]);
+    foreach (($response['RecordList'] ?? []) as $item) {
+        if (normalizeRecordHost((string)($item['Name'] ?? ''), $domainName) === strtolower($rr)) return true;
+    }
+    return false;
+}
+
+function dnspodTokenRecordExists(string $domainName, string $rr, string $tokenId, string $token): ?bool {
+    $result = httpRequest('https://dnsapi.cn/Record.List', [
+        'method' => 'POST',
+        'headers' => [
+            'Content-Type: application/x-www-form-urlencoded',
+            'User-Agent: DNSDomainSystem/1.0'
+        ],
+        'body' => http_build_query([
+            'login_token' => $tokenId . ',' . $token,
+            'format' => 'json',
+            'domain' => $domainName,
+            'sub_domain' => $rr
+        ])
+    ]);
+    $json = json_decode($result['body'], true);
+    if (!is_array($json)) return null;
+    if (!isset($json['status']) || (string)$json['status']['code'] !== '1') {
+        // 记录不存在时 DNSPod 返回 code=10
+        if ((string)($json['status']['code'] ?? '') === '10') return false;
+        return null;
+    }
+    foreach (($json['records'] ?? []) as $item) {
+        if (normalizeRecordHost((string)($item['name'] ?? ''), $domainName) === strtolower($rr)) return true;
+    }
+    return false;
+}
+
+/**
+ * 查询远端 DNS 平台是否已存在该主机记录。
+ * 返回 true=已存在 false=不存在 null=无法判断（无账号/平台不支持/接口异常）
+ */
+function platformRecordExists(string $domainId, string $host): ?bool {
+    if (!isDbAvailable()) return null;
+    try {
+        $domain = platformAccountForDomain($domainId);
+        if (!$domain) return null;
+        $platform = (string)($domain['platform'] ?? '');
+        $accessKey = (string)($domain['access_key'] ?? '');
+        $secretKey = (string)($domain['secret_key'] ?? '');
+        $domainName = (string)($domain['domain'] ?? '');
+        if ($domainName === '' || $accessKey === '' || $secretKey === '') return null;
+        if ($platform === 'aliyun') return aliyunRecordExists($domainName, $host, $accessKey, $secretKey);
+        if ($platform === 'tencent') {
+            return stripos($accessKey, 'AKID') === 0
+                ? tencentCloudRecordExists($domainName, $host, $accessKey, $secretKey)
+                : dnspodTokenRecordExists($domainName, $host, $accessKey, $secretKey);
+        }
+        return null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * 读取远端单条解析详情（用于把“已存在但未绑定的解析”挂到租户名下）
+ * 返回 ['record_id','type','value','ttl','line'] 或 null
+ */
+function fetchPlatformRecordInfo(string $domainId, string $host): ?array {
+    if (!isDbAvailable()) return null;
+    $host = strtolower(trim($host));
+    if ($host === '') return null;
+    try {
+        $domain = platformAccountForDomain($domainId);
+        if (!$domain) return null;
+        $platform = (string)($domain['platform'] ?? '');
+        $domainName = (string)($domain['domain'] ?? '');
+        $ak = (string)($domain['access_key'] ?? '');
+        $sk = (string)($domain['secret_key'] ?? '');
+        if ($domainName === '' || $ak === '' || $sk === '') return null;
+
+        if ($platform === 'aliyun') {
+            $json = aliyunSignedRequest([
+                'Action' => 'DescribeDomainRecords',
+                'DomainName' => $domainName,
+                'RRKeyWord' => $host,
+                'SearchMode' => 'EXACT',
+                'PageSize' => 500
+            ], $ak, $sk);
+            foreach (($json['DomainRecords']['Record'] ?? []) as $item) {
+                if (normalizeRecordHost((string)($item['RR'] ?? ''), $domainName) !== $host) continue;
+                return [
+                    'record_id' => (string)($item['RecordId'] ?? ''),
+                    'type' => strtoupper((string)($item['Type'] ?? 'A')),
+                    'value' => (string)($item['Value'] ?? ''),
+                    'ttl' => (int)($item['TTL'] ?? 600),
+                    'line' => (string)($item['Line'] ?? 'default')
+                ];
+            }
+            return null;
+        }
+
+        if ($platform === 'tencent') {
+            if (stripos($ak, 'AKID') === 0) {
+                $resp = tencentCloudSignedRequest($ak, $sk, 'DescribeRecordList', ['Domain' => $domainName, 'Subdomain' => $host]);
+                foreach (($resp['RecordList'] ?? []) as $item) {
+                    if (normalizeRecordHost((string)($item['Name'] ?? ''), $domainName) !== $host) continue;
+                    return [
+                        'record_id' => (string)($item['RecordId'] ?? ''),
+                        'type' => strtoupper((string)($item['Type'] ?? 'A')),
+                        'value' => (string)($item['Value'] ?? ''),
+                        'ttl' => (int)($item['TTL'] ?? 600),
+                        'line' => (string)($item['Line'] ?? '默认')
+                    ];
+                }
+                return null;
+            }
+            $result = httpRequest('https://dnsapi.cn/Record.List', [
+                'method' => 'POST',
+                'headers' => ['Content-Type: application/x-www-form-urlencoded', 'User-Agent: DNSDomainSystem/1.0'],
+                'body' => http_build_query(['login_token' => $ak . ',' . $sk, 'format' => 'json', 'domain' => $domainName, 'sub_domain' => $host])
+            ]);
+            $json = json_decode($result['body'], true);
+            if (!is_array($json) || !isset($json['status']) || (string)$json['status']['code'] !== '1') return null;
+            foreach (($json['records'] ?? []) as $item) {
+                if (normalizeRecordHost((string)($item['name'] ?? ''), $domainName) !== $host) continue;
+                return [
+                    'record_id' => (string)($item['id'] ?? ''),
+                    'type' => strtoupper((string)($item['type'] ?? 'A')),
+                    'value' => (string)($item['value'] ?? ''),
+                    'ttl' => (int)($item['ttl'] ?? 600),
+                    'line' => (string)($item['line'] ?? '默认')
+                ];
+            }
+            return null;
+        }
+        return null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/**
+ * 拉取某域名在云平台上的全部解析记录
+ * 返回 [['host','type','value','record_id','ttl','line'], ...]
+ */
+function fetchPlatformRecordList(array $account, string $domainName): array {
+    $platform = (string)($account['platform'] ?? '');
+    $ak = (string)($account['access_key'] ?? '');
+    $sk = (string)($account['secret_key'] ?? '');
+    if ($ak === '' || $sk === '') return [];
+    $rows = [];
+
+    if ($platform === 'aliyun') {
+        $page = 1;
+        while ($page <= 10) {
+            $json = aliyunSignedRequest([
+                'Action' => 'DescribeDomainRecords',
+                'DomainName' => $domainName,
+                'PageNumber' => $page,
+                'PageSize' => 500
+            ], $ak, $sk);
+            $items = $json['DomainRecords']['Record'] ?? [];
+            foreach ($items as $item) {
+                $rows[] = [
+                    'host' => normalizeRecordHost((string)($item['RR'] ?? ''), $domainName),
+                    'type' => strtoupper((string)($item['Type'] ?? '')),
+                    'value' => (string)($item['Value'] ?? ''),
+                    'record_id' => (string)($item['RecordId'] ?? ''),
+                    'ttl' => (int)($item['TTL'] ?? 600),
+                    'line' => (string)($item['Line'] ?? 'default')
+                ];
+            }
+            $total = (int)($json['TotalCount'] ?? 0);
+            if (count($items) < 500 || $page * 500 >= $total) break;
+            $page++;
+        }
+        return $rows;
+    }
+
+    if ($platform === 'tencent') {
+        if (stripos($ak, 'AKID') === 0) {
+            $offset = 0;
+            while ($offset < 5000) {
+                $resp = tencentCloudSignedRequest($ak, $sk, 'DescribeRecordList', [
+                    'Domain' => $domainName,
+                    'Offset' => $offset,
+                    'Limit' => 3000
+                ]);
+                $items = $resp['RecordList'] ?? [];
+                foreach ($items as $item) {
+                    $rows[] = [
+                        'host' => normalizeRecordHost((string)($item['Name'] ?? ''), $domainName),
+                        'type' => strtoupper((string)($item['Type'] ?? '')),
+                        'value' => (string)($item['Value'] ?? ''),
+                        'record_id' => (string)($item['RecordId'] ?? ''),
+                        'ttl' => (int)($item['TTL'] ?? 600),
+                        'line' => (string)($item['Line'] ?? '默认')
+                    ];
+                }
+                if (count($items) < 3000) break;
+                $offset += 3000;
+            }
+            return $rows;
+        }
+        $result = httpRequest('https://dnsapi.cn/Record.List', [
+            'method' => 'POST',
+            'headers' => ['Content-Type: application/x-www-form-urlencoded', 'User-Agent: DNSDomainSystem/1.0'],
+            'body' => http_build_query(['login_token' => $ak . ',' . $sk, 'format' => 'json', 'domain' => $domainName, 'length' => 3000])
+        ]);
+        $json = json_decode($result['body'], true);
+        if (!is_array($json) || !isset($json['status']) || (string)$json['status']['code'] !== '1') return [];
+        foreach (($json['records'] ?? []) as $item) {
+            $rows[] = [
+                'host' => normalizeRecordHost((string)($item['name'] ?? ''), $domainName),
+                'type' => strtoupper((string)($item['type'] ?? '')),
+                'value' => (string)($item['value'] ?? ''),
+                'record_id' => (string)($item['id'] ?? ''),
+                'ttl' => (int)($item['ttl'] ?? 600),
+                'line' => (string)($item['line'] ?? '默认')
+            ];
+        }
+        return $rows;
+    }
+
+    return [];
+}
+
+/**
+ * 同步某平台账号下（本地已存在的域名）的解析记录到 records 表
+ */
+function syncAccountRecords(string $accountId, int $maxDomains = 20): array {
+    if (!isDbAvailable()) return ['success' => false, 'error' => '数据库不可用'];
+    $pdo = db();
+    $stmt = $pdo->prepare("SELECT * FROM platform_accounts WHERE id = ?");
+    $stmt->execute([$accountId]);
+    $account = $stmt->fetch();
+    if (!$account) return ['success' => false, 'error' => '平台账号不存在'];
+
+    $limit = max(1, min(100, $maxDomains));
+    $stmt = $pdo->prepare("SELECT id, domain FROM domains WHERE platform_account_id = ? AND status != 'deleted' ORDER BY domain ASC LIMIT {$limit}");
+    $stmt->execute([$accountId]);
+    $domains = $stmt->fetchAll();
+    if (!$domains) return ['success' => true, 'domainCount' => 0, 'added' => 0, 'skipped' => 0, 'message' => '该账号下暂无本地域名，请先同步域名'];
+
+    $existsStmt = $pdo->prepare("SELECT id, rented_to, status FROM records WHERE domain_id = ? AND LOWER(host) = ? AND status != 'deleted' LIMIT 1");
+    $insert = $pdo->prepare("INSERT INTO records (id, domain_id, host, type, line, value, ttl, weight, status, rented_to, expires_at, platform_record_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 100, 'enabled', '', NULL, ?, ?)");
+
+    $added = 0;
+    $skipped = 0;
+    $failed = 0;
+    $details = [];
+    foreach ($domains as $d) {
+        try {
+            $items = fetchPlatformRecordList($account, (string)$d['domain']);
+        } catch (Throwable $e) {
+            $failed++;
+            $details[] = $d['domain'] . '：' . $e->getMessage();
+            continue;
+        }
+        foreach ($items as $item) {
+            $host = $item['host'];
+            if ($host === '' || $host === '@' || $host === '*' || strpos($host, '*') !== false) { $skipped++; continue; }
+            $existsStmt->execute([$d['id'], $host]);
+            if ($existsStmt->fetch()) { $skipped++; continue; }
+            try {
+                $insert->execute([
+                    genId('r'),
+                    $d['id'],
+                    $host,
+                    normalizeDnsRecordType($item['type'] ?: 'A'),
+                    $item['line'] ?: 'default',
+                    $item['value'],
+                    max(60, (int)$item['ttl']),
+                    $item['record_id'],
+                    now()
+                ]);
+                $added++;
+            } catch (Throwable $e) {
+                $skipped++;
+            }
+        }
+    }
+    return [
+        'success' => true,
+        'domainCount' => count($domains),
+        'added' => $added,
+        'skipped' => $skipped,
+        'failed' => $failed,
+        'details' => $details
+    ];
+}
+
+/**
+ * 记录表结构自动补齐（paused_at：到期暂停时间，用于判断 10 天宽限期）
+ */
+function ensureRecordColumns(): bool {
+    static $done = null;
+    if ($done !== null) return $done;
+    $done = false;
+    if (!isDbAvailable()) return $done;
+    if (dbInTransactionSafely()) return true;
+    try {
+        $cols = db()->query("SHOW COLUMNS FROM records")->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('paused_at', $cols, true)) {
+            db()->exec("ALTER TABLE records ADD COLUMN paused_at DATETIME NULL DEFAULT NULL AFTER expires_at");
+        }
+        $done = true;
+    } catch (Throwable $e) {
+    }
+    return $done;
+}
+
+/**
+ * 云端暂停 / 恢复解析（不删除记录）
+ */
+function setPlatformRecordStatusByAccount(array $account, string $recordId, bool $enable): void {
+    if ($recordId === '') return;
+    $platform = (string)($account['platform'] ?? '');
+    $domainName = (string)($account['domain'] ?? '');
+    $ak = (string)($account['access_key'] ?? '');
+    $sk = (string)($account['secret_key'] ?? '');
+    if ($ak === '' || $sk === '') throw new Exception('平台密钥缺失，无法切换解析状态');
+
+    if ($platform === 'aliyun') {
+        aliyunSignedRequest([
+            'Action' => 'UpdateDomainRecordStatus',
+            'RecordId' => $recordId,
+            'Status' => $enable ? 'Enable' : 'Disable'
+        ], $ak, $sk);
+        return;
+    }
+    if ($platform === 'tencent') {
+        if (stripos($ak, 'AKID') === 0) {
+            tencentCloudSignedRequest($ak, $sk, 'ModifyRecordStatus', [
+                'Domain' => $domainName,
+                'RecordId' => (int)$recordId,
+                'Status' => $enable ? 'ENABLE' : 'DISABLE'
+            ]);
+            return;
+        }
+        $result = httpRequest('https://dnsapi.cn/Record.Status', [
+            'method' => 'POST',
+            'headers' => ['Content-Type: application/x-www-form-urlencoded', 'User-Agent: DNSDomainSystem/1.0'],
+            'body' => http_build_query([
+                'login_token' => $ak . ',' . $sk,
+                'format' => 'json',
+                'domain' => $domainName,
+                'record_id' => $recordId,
+                'status' => $enable ? 'enable' : 'disable'
+            ])
+        ]);
+        $json = json_decode($result['body'], true);
+        if (!is_array($json) || !isset($json['status']) || (string)$json['status']['code'] !== '1') {
+            throw new Exception('DNSPod 状态切换失败：' . ($json['status']['message'] ?? 'unknown'));
+        }
+        return;
+    }
+    if (in_array($platform, ['', 'local'], true)) return;
+    throw new Exception('不支持的平台：' . $platform);
+}
+
+/**
+ * 按记录 ID 切换云端解析状态（自动带出域名与账号凭据）
+ */
+function setRecordCloudStatus(string $domainId, ?string $recordId, bool $enable): void {
+    if (!$recordId) return;
+    if (!isDbAvailable()) return;
+    $account = platformAccountForDomain($domainId);
+    if (!$account) throw new Exception('主域名不存在');
+    setPlatformRecordStatusByAccount($account, $recordId, $enable);
+}
+
+function deleteAliyunRecord(string $recordId, string $accessKey, string $secretKey): void {
+    aliyunSignedRequest(['Action' => 'DeleteDomainRecord', 'RecordId' => $recordId], $accessKey, $secretKey);
+}
+
+function deleteTencentCloudRecord(string $domainName, string $recordId, string $secretId, string $secretKey): void {
+    tencentCloudSignedRequest($secretId, $secretKey, 'DeleteRecord', [
+        'Domain' => $domainName,
+        'RecordId' => (int)$recordId
+    ]);
+}
+
+function deleteDnspodTokenRecord(string $domainName, string $recordId, string $tokenId, string $token): void {
+    $result = httpRequest('https://dnsapi.cn/Record.Remove', [
+        'method' => 'POST',
+        'headers' => [
+            'Content-Type: application/x-www-form-urlencoded',
+            'User-Agent: DNSDomainSystem/1.0'
+        ],
+        'body' => http_build_query([
+            'login_token' => $tokenId . ',' . $token,
+            'format' => 'json',
+            'domain' => $domainName,
+            'record_id' => $recordId
+        ])
+    ]);
+    $json = json_decode($result['body'], true);
+    if (!is_array($json) || !isset($json['status']) || (string)$json['status']['code'] !== '1') {
+        throw new Exception('DNSPod 删除解析失败：' . ($json['status']['message'] ?? 'unknown'));
+    }
+}
+
+/**
+ * 按平台账号记录删除某个远端解析（平台信息取自 domains JOIN platform_accounts）
+ */
+function deletePlatformRecordByAccount(array $account, string $recordId): void {
+    $platform = (string)($account['platform'] ?? '');
+    $domainName = (string)($account['domain'] ?? '');
+    $ak = (string)($account['access_key'] ?? '');
+    $sk = (string)($account['secret_key'] ?? '');
+    if ($recordId === '') return;
+    if ($platform === 'aliyun') {
+        deleteAliyunRecord($recordId, $ak, $sk);
+        return;
+    }
+    if ($platform === 'tencent') {
+        if (stripos($ak, 'AKID') === 0) {
+            deleteTencentCloudRecord($domainName, $recordId, $ak, $sk);
+            return;
+        }
+        deleteDnspodTokenRecord($domainName, $recordId, $ak, $sk);
+    }
+}
+
+/**
+ * 同一前缀只允许保留一条“地址类”解析（A / AAAA / CNAME），其余冲突记录删掉
+ * 返回被删除的条数
+ */
+function removeConflictingAddressRecords(array $account, string $host, string $keepRecordId): int {
+    $conflictTypes = ['A', 'AAAA', 'CNAME'];
+    $removed = 0;
+    try {
+        $items = fetchPlatformRecordList($account, (string)$account['domain']);
+    } catch (Throwable $e) {
+        return 0;
+    }
+    foreach ($items as $item) {
+        if ($item['host'] !== $host) continue;
+        if ($item['record_id'] === $keepRecordId) continue;
+        if (!in_array($item['type'], $conflictTypes, true)) continue;
+        try {
+            deletePlatformRecordByAccount($account, $item['record_id']);
+            $removed++;
+        } catch (Throwable $e) {
+        }
+    }
+    return $removed;
+}
+
+/**
+ * 修改解析类型 / 解析目标（前缀不变），并保证同一前缀只有一种地址类解析
+ * 返回新的 platform_record_id（纯本地域名返回 null）
+ */
+function updatePlatformRecordValue(string $domainId, string $host, string $type, string $value, int $ttl, ?string $recordId): ?string {
+    if (!isDbAvailable()) return null;
+    $account = platformAccountForDomain($domainId);
+    if (!$account) throw new Exception('主域名不存在');
+    $platform = (string)($account['platform'] ?? '');
+    $domainName = (string)($account['domain'] ?? '');
+    $ak = (string)($account['access_key'] ?? '');
+    $sk = (string)($account['secret_key'] ?? '');
+    if ($domainName === '' || $ak === '' || $sk === '') return null;
+
+    [$dnsValue, $mxPriority] = normalizeDnsRecordValue($type, $value);
+    $typeUpper = strtoupper($type);
+    $ttl = max(60, $ttl);
+
+    if ($platform === 'aliyun') {
+        if ($recordId) {
+            $params = [
+                'Action' => 'UpdateDomainRecord',
+                'RecordId' => $recordId,
+                'RR' => $host,
+                'Type' => $typeUpper,
+                'Value' => $dnsValue,
+                'TTL' => $ttl,
+                'Line' => 'default'
+            ];
+            if ($mxPriority !== null) $params['Priority'] = $mxPriority;
+            aliyunSignedRequest($params, $ak, $sk);
+        } else {
+            $recordId = addAliyunRecord($domainName, $host, $typeUpper, $dnsValue, $ttl, $ak, $sk);
+        }
+        removeConflictingAddressRecords($account, $host, (string)$recordId);
+        return (string)$recordId;
+    }
+
+    if ($platform === 'tencent') {
+        if (stripos($ak, 'AKID') === 0) {
+            if ($recordId) {
+                $payload = [
+                    'Domain' => $domainName,
+                    'RecordId' => (int)$recordId,
+                    'SubDomain' => $host,
+                    'RecordType' => $typeUpper,
+                    'RecordLine' => '默认',
+                    'Value' => $dnsValue,
+                    'TTL' => $ttl
+                ];
+                if ($mxPriority !== null) $payload['MX'] = $mxPriority;
+                tencentCloudSignedRequest($ak, $sk, 'ModifyRecord', $payload);
+            } else {
+                $recordId = addTencentCloudRecord($domainName, $host, $typeUpper, $dnsValue, $ttl, $ak, $sk);
+            }
+            removeConflictingAddressRecords($account, $host, (string)$recordId);
+            return (string)$recordId;
+        }
+        // DNSPod Token
+        if ($recordId) {
+            $params = [
+                'login_token' => $ak . ',' . $sk,
+                'format' => 'json',
+                'domain' => $domainName,
+                'record_id' => $recordId,
+                'sub_domain' => $host,
+                'record_type' => $typeUpper,
+                'record_line' => '默认',
+                'value' => $dnsValue,
+                'ttl' => $ttl
+            ];
+            if ($mxPriority !== null) $params['mx'] = $mxPriority;
+            $result = httpRequest('https://dnsapi.cn/Record.Modify', [
+                'method' => 'POST',
+                'headers' => ['Content-Type: application/x-www-form-urlencoded', 'User-Agent: DNSDomainSystem/1.0'],
+                'body' => http_build_query($params)
+            ]);
+            $json = json_decode($result['body'], true);
+            if (!is_array($json) || !isset($json['status']) || (string)$json['status']['code'] !== '1') {
+                throw new Exception('DNSPod 修改失败：' . ($json['status']['message'] ?? 'unknown'));
+            }
+        } else {
+            $recordId = addDnspodTokenRecord($domainName, $host, $typeUpper, $dnsValue, $ttl, $ak, $sk);
+        }
+        removeConflictingAddressRecords($account, $host, (string)$recordId);
+        return (string)$recordId;
+    }
+
+    // local / 未知平台：仅改本地
+    return null;
+}
+
 function fetchTencentCloudDomains(string $secretId, string $secretKey): array {
     $secretId = trim($secretId);
     $secretKey = trim($secretKey);
@@ -1101,7 +1998,26 @@ function providerCall(string $accountId, string $action, array $payload = []): a
 
             db()->prepare("UPDATE platform_accounts SET health = 'normal', last_sync_at = ?, updated_at = ? WHERE id = ?")
                 ->execute([now(), now(), $accountId]);
-            return ['success' => true, 'totalFetched' => count($domainNames), 'addedCount' => $added, 'updatedCount' => $updated];
+            $recordStats = ['added' => 0, 'skipped' => 0];
+            if (!isset($payload['withRecords']) || !empty($payload['withRecords'])) {
+                try {
+                    $recordStats = syncAccountRecords($accountId, (int)($payload['maxDomains'] ?? 20));
+                } catch (Throwable $e) {
+                    $recordStats['error'] = $e->getMessage();
+                }
+            }
+            return [
+                'success' => true,
+                'totalFetched' => count($domainNames),
+                'addedCount' => $added,
+                'updatedCount' => $updated,
+                'recordAdded' => (int)($recordStats['added'] ?? 0),
+                'recordSkipped' => (int)($recordStats['skipped'] ?? 0),
+                'recordError' => $recordStats['error'] ?? null
+            ];
+        }
+        if ($action === 'syncRecords') {
+            return syncAccountRecords($accountId, (int)($payload['maxDomains'] ?? 20));
         }
         return ['success' => true];
     } catch (Throwable $e) {
@@ -1121,7 +2037,7 @@ function buildCatalog(): array {
         foreach ($rows as $row) {
             $stmt = db()->prepare("SELECT COUNT(*) FROM records WHERE domain_id = ? AND rented_to IS NOT NULL AND rented_to != '' AND status != 'deleted'");
             $stmt->execute([$row['id']]);
-            $price = (float)($row['price_per_month'] ?? $row['price_starter'] ?? $row['price_starter_1m'] ?? 29);
+            $price = readDomainPrice($row, 29.0);
             $result[] = [
                 'id' => $row['id'],
                 'domain' => $row['domain'],
@@ -1154,18 +2070,49 @@ function isHostAvailable($domainId, $host): array {
             if ((int)$stmt->fetchColumn() > 0) return ['ok' => false, 'reason' => '该二级域名已被占用'];
         } catch (Throwable $e) {
         }
+        // 数据库无记录时，再向 DNS 平台核实是否已存在同名解析（防绕过）
+        $remote = platformRecordExists((string)$domainId, $clean);
+        if ($remote === true) {
+            return ['ok' => false, 'reason' => '该二级域名在 DNS 平台已存在解析记录'];
+        }
     }
     return ['ok' => true, 'reason' => '可租用'];
+}
+
+/**
+ * 统一读取域名月租价：优先 price_per_month，兼容历史列，全部缺失或非法时回退 $fallback。
+ * 注意：0 是合法价格（免费域名），不能被当成"缺失"而回退成 29（`?:`/`||` 陷阱）。
+ */
+function readDomainPrice(array $row, float $fallback = 29.0): float {
+    foreach (['price_per_month', 'price_starter', 'price_starter_1m'] as $priceColumn) {
+        if (!array_key_exists($priceColumn, $row)) continue;
+        $raw = $row[$priceColumn];
+        if ($raw === null || $raw === '' || !is_numeric($raw)) continue;
+        $price = (float)$raw;
+        if (is_nan($price) || is_infinite($price) || $price < 0) continue;
+        return round($price, 2);
+    }
+    return $fallback;
+}
+
+/** 后台保存价格时的归一化：非法/空值回退默认价，负数纠正为 0，保留两位小数 */
+function normalizeDomainPrice($value, float $fallback = 29.0): float {
+    if ($value === null || $value === '' || !is_numeric($value)) return $fallback;
+    $price = (float)$value;
+    if (is_nan($price) || is_infinite($price) || $price < 0) return 0.0;
+    return round($price, 2);
 }
 
 function planPrice($plan, int $months, $domainId = null): float {
     $price = 29.0;
     if ($domainId && isDbAvailable()) {
         try {
-            $stmt = db()->prepare("SELECT price_per_month, price_starter, price_starter_1m FROM domains WHERE id = ?");
+            // 用 SELECT * 读取，避免数据库缺少某个历史价格列时整条查询失败、
+            // 价格被静默回退成默认 29 元（会导致前端显示 5 元、后端按 29 元判定"积分不足"）
+            $stmt = db()->prepare("SELECT * FROM domains WHERE id = ?");
             $stmt->execute([$domainId]);
             $row = $stmt->fetch();
-            if ($row) $price = (float)($row['price_per_month'] ?? $row['price_starter'] ?? $row['price_starter_1m'] ?? 29);
+            if ($row) $price = readDomainPrice($row, 29.0);
         } catch (Throwable $e) {
         }
     }
@@ -1215,6 +2162,11 @@ function provisionOrder(array $order, ?PDO $pdo = null): ?array {
         }
         */
         $recordId = genId('r');
+        // records.expires_at 是 DATE 列：只存日期，到期判定是 `expires_at < CURDATE()`，
+        // 所以到期日当天客户仍可正常使用，次日起暂停（不会出现"刚到期日零点就被停"）
+        $expiresAt = !empty($order['months'])
+            ? date('Y-m-d', strtotime('+' . max(1, (int)$order['months']) . ' months'))
+            : null;
         $stmt = $pdo->prepare("INSERT INTO records (id, domain_id, host, type, line, value, ttl, weight, status, rented_to, expires_at, platform_record_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([
             $recordId,
@@ -1227,12 +2179,12 @@ function provisionOrder(array $order, ?PDO $pdo = null): ?array {
             (int)($order['weight'] ?? 100),
             'enabled',
             $order['customer'] ?? '',
-            !empty($order['months']) ? date('Y-m-d', strtotime('+' . max(1, (int)$order['months']) . ' months')) : null,
+            $expiresAt,
             $platformRecordId,
             now()
         ]);
         $pdo->prepare("UPDATE orders SET record_id = ?, provisioned_at = ? WHERE id = ?")->execute([$recordId, now(), $order['id']]);
-        return ['id' => $recordId];
+        return ['id' => $recordId, 'expiresAt' => $expiresAt];
     } catch (Throwable $e) {
         throw $e;
     }
@@ -1287,18 +2239,21 @@ try {
         $notifyBody = array_merge($_GET, $body);
         $tradeNo = (string)($notifyBody['out_trade_no'] ?? '');
         $epay = loadSetting('epay', []);
-        if (!empty($epay['key'])) {
-            $sign = (string)($notifyBody['sign'] ?? '');
-            if ($sign === '' || !hash_equals(md5Sign($notifyBody, (string)$epay['key']), $sign)) {
-                echo 'fail';
-                exit;
-            }
+        if (empty($epay['key'])) {
+            // 未配置支付密钥时拒绝一切回调，避免任意伪造“已支付”
+            echo 'fail';
+            exit;
+        }
+        $sign = (string)($notifyBody['sign'] ?? '');
+        if ($sign === '' || !hash_equals(md5Sign($notifyBody, (string)$epay['key']), $sign)) {
+            echo 'fail';
+            exit;
         }
         if (!empty($notifyBody['trade_status']) && $notifyBody['trade_status'] !== 'TRADE_SUCCESS') {
             echo 'fail';
             exit;
         }
-        settlePaymentOrder($tradeNo);
+        settlePaymentOrder($tradeNo, isset($notifyBody['money']) ? (float)$notifyBody['money'] : null);
         echo 'success';
         exit;
     }
@@ -1306,13 +2261,13 @@ try {
     if ($uri === '/api/payment/return' && $method === 'GET') {
         $tradeNo = (string)($_GET['out_trade_no'] ?? $_GET['trade_no'] ?? '');
         $epay = loadSetting('epay', []);
-        $ok = true;
+        $ok = false;
         if (!empty($epay['key'])) {
             $sign = (string)($_GET['sign'] ?? '');
             $ok = $sign !== '' && hash_equals(md5Sign($_GET, (string)$epay['key']), $sign);
         }
         if ($ok && (empty($_GET['trade_status']) || $_GET['trade_status'] === 'TRADE_SUCCESS')) {
-            settlePaymentOrder($tradeNo);
+            settlePaymentOrder($tradeNo, isset($_GET['money']) ? (float)$_GET['money'] : null);
         }
         $target = baseUrl() . '/user?recharge=' . ($ok ? 'success' : 'fail') . '&trade_no=' . urlencode($tradeNo);
         header('Location: ' . $target, true, 302);
@@ -1346,18 +2301,36 @@ try {
             if (empty($body['password']) || strlen((string)$body['password']) < 6) {
                 sendJson(400, ['error' => '密码至少 6 位']);
             }
-            if (!ensureTenantUserTables()) sendJson(500, ['error' => '用户表初始化失败，请联系管理员']);
             $username = strtolower(trim((string)($body['username'] ?? '')));
+            if ($username === '' || !filter_var($username, FILTER_VALIDATE_EMAIL)) {
+                sendJson(400, ['error' => '用户名必须使用邮箱地址，例如 you@example.com']);
+            }
+            if (!ensureTenantUserTables()) sendJson(500, ['error' => '用户表初始化失败，请联系管理员']);
             $stmt = db()->prepare("SELECT username, password FROM tenant_users WHERE username = ? AND status != 'deleted'");
             $stmt->execute([$username]);
             $existingTenant = $stmt->fetch();
             if ($existingTenant && !empty($existingTenant['password'])) {
-                sendJson(400, ['error' => '该账号已注册，请直接登录']);
+                sendJson(400, ['error' => '该邮箱已注册，请直接登录或联系管理员']);
             }
             $tenant = upsertTenantUser($body, false);
-            sendJson(201, ['success' => true, 'user' => $tenant]);
+            // 注册即登录：直接签发租户会话，避免再走一次带验证码的登录
+            $session = issueTenantToken($username);
+            sendJson(201, [
+                'success' => true,
+                'user' => $tenant,
+                'sessionToken' => $session['token'],
+                'sessionExpiresAt' => $session['expiresAt']
+            ]);
         } catch (Throwable $e) {
             sendJson(400, ['error' => $e->getMessage()]);
+        }
+    }
+
+    if ($uri === '/api/public/captcha' && $method === 'GET') {
+        try {
+            sendJson(200, createCaptchaImage());
+        } catch (Throwable $e) {
+            sendJson(500, ['error' => '验证码生成失败，请刷新重试']);
         }
     }
 
@@ -1365,11 +2338,14 @@ try {
         $username = strtolower(trim((string)($body['username'] ?? '')));
         $password = (string)($body['password'] ?? '');
         if ($username === '' || $password === '') sendJson(400, ['error' => '请输入账号和密码']);
+        if (!verifyCaptcha((string)($body['captchaId'] ?? ''), (string)($body['captchaCode'] ?? ''))) {
+            sendJson(400, ['error' => '验证码错误或已过期，请刷新后重试', 'captchaFailed' => true]);
+        }
         if (!ensureTenantUserTables()) sendJson(500, ['error' => '用户表初始化失败，请联系管理员']);
         $stmt = db()->prepare("SELECT * FROM tenant_users WHERE username = ?");
         $stmt->execute([$username]);
         $tenant = $stmt->fetch();
-        if (!$tenant) sendJson(404, ['error' => '账号不存在，请先注册']);
+        if (!$tenant) sendJson(400, ['error' => '账号不存在，请先注册']);
         if (in_array((string)($tenant['status'] ?? ''), ['disabled', 'deleted'], true)) {
             sendJson(403, ['error' => '账号已被管理员停用，请联系管理员']);
         }
@@ -1377,7 +2353,13 @@ try {
         if ($hash === '' || !hash_equals($hash, tenantPasswordHash($password))) {
             sendJson(400, ['error' => '账号或密码错误']);
         }
-        sendJson(200, ['success' => true, 'user' => getTenantUser($username)]);
+        $session = issueTenantToken($username);
+        sendJson(200, [
+            'success' => true,
+            'sessionToken' => $session['token'],
+            'sessionExpiresAt' => $session['expiresAt'],
+            'user' => getTenantUser($username)
+        ]);
     }
 
     if ($uri === '/api/public/tenant-password' && $method === 'POST') {
@@ -1386,11 +2368,12 @@ try {
         $newPassword = (string)($body['newPassword'] ?? '');
         if ($username === '' || $currentPassword === '' || $newPassword === '') sendJson(400, ['error' => '请填写完整密码信息']);
         if (strlen($newPassword) < 6) sendJson(400, ['error' => '新密码至少 6 位']);
+        requireTenantIdentity($username);
         if (!ensureTenantUserTables()) sendJson(500, ['error' => '用户表初始化失败，请联系管理员']);
         $stmt = db()->prepare("SELECT * FROM tenant_users WHERE username = ?");
         $stmt->execute([$username]);
         $tenant = $stmt->fetch();
-        if (!$tenant) sendJson(404, ['error' => '账号不存在']);
+        if (!$tenant) sendJson(400, ['error' => '账号不存在']);
         if (in_array((string)($tenant['status'] ?? ''), ['disabled', 'deleted'], true)) {
             sendJson(403, ['error' => '账号已被管理员停用，请联系管理员']);
         }
@@ -1403,13 +2386,17 @@ try {
     }
 
     if (preg_match('#^/api/public/tenant-users/([^/]+)$#', $uri, $m) && $method === 'GET') {
-        $tenant = getTenantUser(urldecode($m[1]));
-        if (!$tenant) sendJson(404, ['error' => '用户不存在']);
+        $target = strtolower(urldecode($m[1]));
+        requireTenantIdentity($target);
+        $tenant = getTenantUser($target);
+        if (!$tenant) sendJson(400, ['error' => '用户不存在']);
         sendJson(200, ['user' => $tenant]);
     }
 
     if (preg_match('#^/api/public/tenant-users/([^/]+)$#', $uri, $m) && $method === 'PATCH') {
-        $body['username'] = urldecode($m[1]);
+        $target = strtolower(urldecode($m[1]));
+        requireTenantIdentity($target);
+        $body['username'] = $target;
         try {
             $tenant = upsertTenantUser($body, false);
             sendJson(200, ['success' => true, 'user' => $tenant]);
@@ -1418,16 +2405,127 @@ try {
         }
     }
 
+    if ($uri === '/api/public/redeem' && $method === 'POST') {
+        $tenant = currentTenantFromRequest();
+        if (!$tenant) sendJson(401, ['error' => '登录已过期，请重新登录']);
+        $username = strtolower((string)$tenant['username']);
+        $code = (string)($body['code'] ?? $body['card'] ?? '');
+        try {
+            $result = redeemCardForTenant($username, $code);
+            addLog(null, '卡密充值', $username, 'success', '卡密 ' . $result['code'] . ' 面值 ' . $result['added']);
+            sendJson(200, [
+                'success' => true,
+                'username' => $username,
+                'code' => $result['code'],
+                'added' => $result['added'],
+                'credits' => $result['credits'],
+                'user' => getTenantUser($username)
+            ]);
+        } catch (Throwable $e) {
+            sendJson(400, ['error' => $e->getMessage()]);
+        }
+    }
+
+    if ($uri === '/api/public/tenant-records' && $method === 'GET') {
+        if (!isDbAvailable()) sendJson(200, []);
+        $tenant = currentTenantFromRequest();
+        if (!$tenant) sendJson(401, ['error' => '登录已过期，请重新登录']);
+        $username = strtolower((string)$tenant['username']);
+        ensureRecordColumns();
+        $stmt = db()->prepare("SELECT r.id, r.host, r.type, r.value, r.status, r.expires_at, r.paused_at, d.domain FROM records r LEFT JOIN domains d ON d.id = r.domain_id WHERE LOWER(r.rented_to) = ? AND r.status != 'deleted' ORDER BY r.expires_at DESC, r.updated_at DESC LIMIT 100");
+        $stmt->execute([$username]);
+        $out = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $paused = ($row['status'] ?? '') === 'paused';
+            $graceLeft = null;
+            if ($paused && !empty($row['paused_at'])) {
+                $deadline = strtotime((string)$row['paused_at']) + 10 * 86400;
+                $graceLeft = max(0, (int)ceil(($deadline - time()) / 86400));
+            }
+            $out[] = [
+                'id' => $row['id'],
+                'host' => $row['host'],
+                'fullDomain' => trim($row['host'] . '.' . ($row['domain'] ?? ''), '.'),
+                'recordType' => $row['type'],
+                'recordValue' => $row['value'],
+                'status' => $paused ? '已到期暂停' : '已租赁',
+                'rawStatus' => $paused ? 'paused' : 'enabled',
+                'expiresAt' => $row['expires_at'] ?: '-',
+                'pausedAt' => $row['paused_at'] ?: '',
+                'graceDaysLeft' => $graceLeft
+            ];
+        }
+        sendJson(200, $out);
+    }
+
+    // 租户自助修改解析类型 / 解析目标（前缀不可改）
+    if (preg_match('#^/api/public/tenant-records/([^/]+)$#', $uri, $m) && $method === 'PATCH') {
+        $tenant = currentTenantFromRequest();
+        if (!$tenant) sendJson(401, ['error' => '登录已过期，请重新登录']);
+        $username = strtolower((string)$tenant['username']);
+        if (!isDbAvailable()) sendJson(500, ['error' => '数据库不可用']);
+        $pdo = db();
+        $stmt = $pdo->prepare("SELECT r.*, d.domain FROM records r LEFT JOIN domains d ON d.id = r.domain_id WHERE r.id = ? AND r.status != 'deleted' LIMIT 1");
+        $stmt->execute([$m[1]]);
+        $row = $stmt->fetch();
+        if (!$row) sendJson(400, ['error' => '解析记录不存在']);
+        if (strtolower(trim((string)($row['rented_to'] ?? ''))) !== $username) {
+            sendJson(403, ['error' => '无权修改该解析记录']);
+        }
+        if (in_array((string)($row['status'] ?? ''), ['paused'], true)) {
+            sendJson(400, ['error' => '该解析已暂停（可能已到期），请联系管理员续期后修改']);
+        }
+
+        $type = normalizeDnsRecordType((string)($body['type'] ?? ($row['type'] ?? 'A')));
+        $value = trim((string)($body['value'] ?? ''));
+        if ($value === '') sendJson(400, ['error' => '请填写解析目标']);
+        $ttl = max(60, (int)($body['ttl'] ?? ($row['ttl'] ?? 600)));
+
+        try {
+            $newRecordId = updatePlatformRecordValue(
+                (string)$row['domain_id'],
+                strtolower((string)$row['host']),
+                $type,
+                $value,
+                $ttl,
+                !empty($row['platform_record_id']) ? (string)$row['platform_record_id'] : null
+            );
+            if ($newRecordId) {
+                $pdo->prepare("UPDATE records SET type = ?, value = ?, ttl = ?, platform_record_id = ?, updated_at = ? WHERE id = ?")
+                    ->execute([$type, $value, $ttl, $newRecordId, now(), $row['id']]);
+            } else {
+                $pdo->prepare("UPDATE records SET type = ?, value = ?, ttl = ?, updated_at = ? WHERE id = ?")
+                    ->execute([$type, $value, $ttl, now(), $row['id']]);
+            }
+            $fullDomain = strtolower((string)$row['host']) . '.' . (string)($row['domain'] ?? '');
+            addLog(null, '租户修改解析', $fullDomain, 'success', $username . ' → ' . $type . ' ' . $value);
+            sendJson(200, [
+                'success' => true,
+                'record' => [
+                    'id' => $row['id'],
+                    'host' => $row['host'],
+                    'fullDomain' => $fullDomain,
+                    'recordType' => $type,
+                    'recordValue' => $value,
+                    'expiresAt' => $row['expires_at'] ?: '-'
+                ]
+            ]);
+        } catch (Throwable $e) {
+            sendJson(400, ['error' => '修改失败：' . $e->getMessage()]);
+        }
+    }
+
     if ($uri === '/api/public/credits' && $method === 'GET') {
-        $username = (string)($_GET['username'] ?? '');
-        if (trim($username) === '') sendJson(400, ['error' => '缺少用户账号']);
-        $tenantInfo = getTenantUser($username);
-        sendJson(200, array_merge(['username' => trim($username), 'credits' => getTenantCredits($username)], $tenantInfo ?: []));
+        $tenant = currentTenantFromRequest();
+        if (!$tenant) sendJson(401, ['error' => '登录已过期，请重新登录']);
+        $username = (string)$tenant['username'];
+        sendJson(200, array_merge(['username' => $username, 'credits' => getTenantCredits($username)], getTenantUser($username) ?: []));
     }
 
     if ($uri === '/api/public/credit-logs' && $method === 'GET') {
-        $username = trim((string)($_GET['username'] ?? ''));
-        if ($username === '') sendJson(400, ['error' => '缺少用户账号']);
+        $tenant = currentTenantFromRequest();
+        if (!$tenant) sendJson(401, ['error' => '登录已过期，请重新登录']);
+        $username = (string)$tenant['username'];
         if (!ensureTenantCreditTables()) sendJson(200, ['logs' => []]);
         $stmt = db()->prepare("SELECT trade_no, type, amount, remark, created_at FROM tenant_credit_logs WHERE username = ? ORDER BY created_at DESC LIMIT 30");
         $stmt->execute([$username]);
@@ -1437,8 +2535,9 @@ try {
     if ($uri === '/api/public/recharge' && $method === 'POST') {
         requireFields($body, ['amount', 'username']);
         $amount = (float)$body['amount'];
-        $username = trim((string)$body['username']);
-        if ($username === '') sendJson(400, ['error' => '缺少用户账号']);
+        $tenant = currentTenantFromRequest();
+        if (!$tenant) sendJson(401, ['error' => '登录已过期，请重新登录']);
+        $username = (string)$tenant['username'];
         if ($amount <= 0) sendJson(400, ['error' => '充值积分数量必须大于 0']);
         $tradeNo = 'C' . time() . mt_rand(100, 999);
         $epay = loadSetting('epay', []);
@@ -1473,11 +2572,13 @@ try {
     }
 
     if (preg_match('#^/api/public/recharge/([^/]+)$#', $uri, $m) && $method === 'GET') {
+        $tenant = currentTenantFromRequest();
+        if (!$tenant) sendJson(401, ['error' => '登录已过期，请重新登录']);
         if (!isDbAvailable()) sendJson(200, ['tradeNo' => $m[1], 'status' => 'pending']);
-        $stmt = db()->prepare("SELECT trade_no, amount, status, paid_at, customer FROM orders WHERE trade_no = ? AND scenario = 'credits_recharge'");
-        $stmt->execute([$m[1]]);
+        $stmt = db()->prepare("SELECT trade_no, amount, status, paid_at, customer FROM orders WHERE trade_no = ? AND scenario = 'credits_recharge' AND customer = ?");
+        $stmt->execute([$m[1], (string)$tenant['username']]);
         $order = $stmt->fetch();
-        if (!$order) sendJson(404, ['error' => '充值订单不存在']);
+        if (!$order) sendJson(400, ['error' => '充值订单不存在']);
         sendJson(200, [
             'tradeNo' => $order['trade_no'],
             'amount' => (float)$order['amount'],
@@ -1495,15 +2596,25 @@ try {
 
         $host = strtolower(trim((string)$body['host']));
         $tradeNo = 'T' . time() . mt_rand(100, 999);
-        $amount = planPrice($body['plan'], (int)$body['months'], $body['domainId']);
+        // orders.plan 是 enum('starter','business','vip')，前端目录里的 standard 归一到 starter
+        $plan = in_array((string)($body['plan'] ?? ''), ['starter', 'business', 'vip'], true) ? (string)$body['plan'] : 'starter';
+        $amount = planPrice($plan, (int)$body['months'], $body['domainId']);
         $payType = $body['payType'] ?? 'alipay';
         $isBalancePay = in_array($payType, ['balance', 'credits'], true);
         $tenantUsername = trim((string)($body['username'] ?? ''));
+        if ($isBalancePay) {
+            // 余额支付必须携带有效租户会话，且只用会话身份，忽略客户端传入的 username
+            $tenant = currentTenantFromRequest();
+            if (!$tenant) sendJson(401, ['error' => '登录已过期，请重新登录']);
+            $tenantUsername = strtolower((string)$tenant['username']);
+        }
         $orderCustomer = $tenantUsername !== '' ? $tenantUsername : (string)$body['customer'];
-        if ($isBalancePay && $tenantUsername === '') sendJson(400, ['error' => '缺少用户账号，无法扣除积分']);
         if ($isBalancePay && !isDbAvailable()) sendJson(500, ['error' => '积分数据库不可用，请稍后重试']);
         if ($isBalancePay && !ensureTenantCreditTables()) sendJson(500, ['error' => '积分表初始化失败，请联系管理员']);
-        if ($isBalancePay && getTenantCredits($tenantUsername) < $amount) sendJson(400, ['error' => '积分不足，请先充值积分']);
+        if ($isBalancePay && getTenantCredits($tenantUsername) + 0.000001 < $amount) {
+            $balanceNow = getTenantCredits($tenantUsername);
+            sendJson(400, ['error' => sprintf('积分不足：当前积分 %s，本次租赁需要 %s，请先充值积分', number_format($balanceNow, 2, '.', ''), number_format($amount, 2, '.', ''))]);
+        }
         $status = 'pending';
         $epay = loadSetting('epay', []);
         $payUrl = ($epay['gateway'] ?? 'https://pay.example.com') . '?' . http_build_query([
@@ -1532,7 +2643,7 @@ try {
                     'scenario' => 'subdomain_rent',
                     'domain_id' => $body['domainId'],
                     'host' => $host,
-                    'plan' => $body['plan'],
+                    'plan' => $plan,
                     'months' => (int)$body['months'],
                     'record_type' => $body['recordType'],
                     'record_value' => $body['recordValue'],
@@ -1553,7 +2664,7 @@ try {
                     'subdomain_rent',
                     $body['domainId'],
                     $host,
-                    $body['plan'],
+                    $plan,
                     (int)$body['months'],
                     $body['recordType'],
                     $body['recordValue'],
@@ -1563,7 +2674,10 @@ try {
                     $orderData['paid_at']
                 ]);
                 if ($isBalancePay) {
-                    $creditResult = applyTenantSpend($tenantUsername, $tradeNo, $amount, $host . ' 二级域名租用', $pdo);
+                    // 0 元（免费/促销）域名不需要扣积分，直接开通；否则扣费失败会抛异常回滚
+                    $creditResult = $amount > 0.000001
+                        ? applyTenantSpend($tenantUsername, $tradeNo, $amount, $host . ' 二级域名租用', $pdo)
+                        : ['credits' => getTenantCredits($tenantUsername), 'applied' => false];
                     $pdo->prepare("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?")->execute([now(), $orderId]);
                     $orderData['status'] = 'paid';
                     $orderData['paid_at'] = now();
@@ -1584,14 +2698,15 @@ try {
             'amount' => $amount,
             'payUrl' => $isBalancePay ? '' : $payUrl,
             'status' => $isBalancePay ? 'paid' : $status,
-            'credits' => isset($creditResult) ? $creditResult['credits'] : null
+            'credits' => isset($creditResult) ? $creditResult['credits'] : null,
+            'expiresAt' => isset($provisioned['expiresAt']) ? $provisioned['expiresAt'] : null
         ]);
     }
 
     $token = getAuthToken();
     if ($token) $user = validateAdminToken($token);
 
-    $publicApis = ['/api/login', '/api/payment/notify', '/api/payment/return', '/api/public/catalog', '/api/public/check', '/api/public/credits', '/api/public/credit-logs', '/api/public/recharge', '/api/public/orders', '/api/public/tenant-users', '/api/public/tenant-login', '/api/public/tenant-password'];
+    $publicApis = ['/api/login', '/api/payment/notify', '/api/payment/return', '/api/public/catalog', '/api/public/check', '/api/public/credits', '/api/public/credit-logs', '/api/public/recharge', '/api/public/orders', '/api/public/tenant-users', '/api/public/tenant-login', '/api/public/captcha', '/api/public/tenant-password', '/api/public/redeem', '/api/public/tenant-records'];
     $isPublicTenantUserApi = preg_match('#^/api/public/tenant-users/[^/]+$#', $uri);
     if (!$user && strpos($uri, '/api/') === 0 && !in_array($uri, $publicApis, true) && !$isPublicTenantUserApi) {
         sendJson(401, ['error' => '未登录或登录已过期']);
@@ -1629,7 +2744,8 @@ try {
             ]);
         }
         $pdo = db();
-        $data = ['settings' => [], 'platformAccounts' => [], 'domains' => [], 'records' => [], 'domainAccessLogs' => [], 'policies' => [], 'monitors' => [], 'alerts' => [], 'orders' => [], 'dashboardStats' => [], 'logs' => [], 'users' => [], 'tenantUsers' => []];
+        try { ensureRecordColumns(); } catch (Throwable $e) {}
+        $data = ['settings' => [], 'platformAccounts' => [], 'domains' => [], 'records' => [], 'domainAccessLogs' => [], 'policies' => [], 'monitors' => [], 'alerts' => [], 'orders' => [], 'dashboardStats' => [], 'logs' => [], 'users' => [], 'tenantUsers' => [], 'redeemCards' => []];
         foreach ($pdo->query("SELECT setting_key, setting_value FROM settings") as $row) {
             $settingKey = (string)$row['setting_key'];
             $decoded = json_decode($row['setting_value'] ?? '', true);
@@ -1642,7 +2758,7 @@ try {
         foreach ($pdo->query("SELECT id, username, name, role, status, login_ip, login_at, login_count FROM admins") as $row) $data['users'][] = $row;
         foreach ($pdo->query("SELECT * FROM platform_accounts WHERE COALESCE(status, '') != 'deleted' ORDER BY created_at DESC") as $row) $data['platformAccounts'][] = normalizePlatformAccount($row);
         foreach ($pdo->query("SELECT * FROM domains WHERE status != 'deleted' ORDER BY created_at DESC") as $row) {
-            $row['pricePerMonth'] = (float)($row['price_per_month'] ?? $row['price_starter'] ?? 29);
+            $row['pricePerMonth'] = readDomainPrice($row, 29.0);
             $data['domains'][] = $row;
         }
         foreach ($pdo->query("SELECT * FROM records WHERE status != 'deleted' ORDER BY updated_at DESC") as $row) $data['records'][] = $row;
@@ -1653,6 +2769,7 @@ try {
         foreach ($pdo->query("SELECT * FROM orders ORDER BY created_at DESC LIMIT 100") as $row) $data['orders'][] = $row;
         $data['dashboardStats'] = dashboardStats($pdo);
         $data['tenantUsers'] = listTenantUsers();
+        $data['redeemCards'] = listRedeemCards(300);
         foreach ($pdo->query("SELECT * FROM logs ORDER BY created_at DESC LIMIT 100") as $row) $data['logs'][] = $row;
         sendJson(200, $data);
     }
@@ -1695,7 +2812,7 @@ try {
             $stmt = db()->prepare("SELECT * FROM orders WHERE id = ?");
             $stmt->execute([$m[1]]);
             $order = $stmt->fetch();
-            if (!$order) sendJson(404, ['error' => '订单不存在']);
+            if (!$order) sendJson(400, ['error' => '订单不存在']);
             settlePaymentOrder((string)$order['trade_no']);
         }
         sendJson(200, ['success' => true]);
@@ -1710,7 +2827,7 @@ try {
         if (!isDbAvailable()) sendJson(201, ['id' => genId('d'), 'domain' => $body['domain'], 'status' => 'active']);
         $id = genId('d');
         $stmt = db()->prepare("INSERT INTO domains (id, domain, platform_account_id, platform, owner, `group`, tags, status, price_per_month, remark, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$id, $body['domain'], $body['platformAccountId'] ?? null, $body['platform'] ?? 'aliyun', $body['owner'] ?? '', $body['group'] ?? '', json_encode($body['tags'] ?? [], JSON_UNESCAPED_UNICODE), $body['status'] ?? 'active', $body['pricePerMonth'] ?? 29, $body['remark'] ?? '', now(), now()]);
+        $stmt->execute([$id, $body['domain'], $body['platformAccountId'] ?? null, $body['platform'] ?? 'aliyun', $body['owner'] ?? '', $body['group'] ?? '', json_encode($body['tags'] ?? [], JSON_UNESCAPED_UNICODE), $body['status'] ?? 'active', normalizeDomainPrice($body['pricePerMonth'] ?? null, 29.0), $body['remark'] ?? '', now(), now()]);
         sendJson(201, ['id' => $id, 'domain' => $body['domain'], 'status' => 'active']);
     }
 
@@ -1722,6 +2839,8 @@ try {
         foreach ($body as $key => $value) {
             $field = $map[$key] ?? $key;
             if (in_array($field, ['domain', 'platform_account_id', 'platform', 'owner', 'group', 'status', 'price_per_month', 'remark'], true)) {
+                // 价格统一归一化，避免空串/负数/非数字被直接写库后影响下单金额
+                if ($field === 'price_per_month') $value = normalizeDomainPrice($value, 29.0);
                 $updates[] = "`$field` = ?";
                 $params[] = $value;
             }
@@ -1764,7 +2883,7 @@ try {
         $stmt = db()->prepare("SELECT * FROM platform_accounts WHERE id = ?");
         $stmt->execute([$m[1]]);
         $account = $stmt->fetch();
-        if (!$account) sendJson(404, ['error' => '平台账号不存在']);
+        if (!$account) sendJson(400, ['error' => '平台账号不存在']);
 
         $updates = [];
         $params = [];
@@ -1788,7 +2907,7 @@ try {
             $stmt = db()->prepare("SELECT id, name FROM platform_accounts WHERE id = ?");
             $stmt->execute([$m[1]]);
             $account = $stmt->fetch();
-            if (!$account) sendJson(404, ['error' => '平台账号不存在']);
+            if (!$account) sendJson(400, ['error' => '平台账号不存在']);
             db()->prepare("DELETE FROM platform_accounts WHERE id = ?")->execute([$m[1]]);
             addLog($user, '删除平台账号', (string)($account['name'] ?? $m[1]));
         }
@@ -1796,14 +2915,74 @@ try {
     }
 
     if (preg_match('#^/api/platform-accounts/([^/]+)/sync$#', $uri, $m) && $method === 'POST') {
-        $result = providerCall($m[1], 'syncDomains', $body);
+        $action = (string)($body['action'] ?? 'syncDomains');
+        if (!in_array($action, ['syncDomains', 'syncRecords'], true)) $action = 'syncDomains';
+        $result = providerCall($m[1], $action, $body);
         if (!$result['success']) sendJson(400, $result);
+        addLog($user, $action === 'syncRecords' ? '同步平台解析' : '同步平台域名', (string)$m[1]);
         sendJson(200, $result);
     }
 
     if ($uri === '/api/records' && $method === 'GET') {
         if (!isDbAvailable()) sendJson(200, []);
         sendJson(200, db()->query("SELECT * FROM records WHERE status != 'deleted' ORDER BY updated_at DESC")->fetchAll());
+    }
+
+    // 把平台上“已存在但未归属任何租户”的解析单独绑定到指定租户（不新建远端解析）
+    if ($uri === '/api/records/adopt' && $method === 'POST') {
+        requireFields($body, ['domainId', 'host', 'tenant']);
+        if (!isDbAvailable()) sendJson(500, ['error' => '数据库不可用']);
+        $pdo = db();
+        $host = strtolower(trim((string)$body['host']));
+        $tenant = strtolower(trim((string)$body['tenant']));
+        if (!preg_match('/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/', $host)) {
+            sendJson(400, ['error' => '前缀只能包含小写字母、数字和中横线，且不能以中横线开头或结尾']);
+        }
+        if (!getTenantUser($tenant)) sendJson(400, ['error' => '租户账号不存在：' . $tenant]);
+
+        $info = fetchPlatformRecordInfo((string)$body['domainId'], $host);
+        if ($info === null) {
+            sendJson(400, ['error' => '该前缀在 DNS 平台上没有解析记录；若要新建请改用「新增解析」']);
+        }
+
+        $expiresAt = trim((string)($body['expiresAt'] ?? ''));
+        if ($expiresAt === '' && !empty($body['months'])) {
+            $expiresAt = date('Y-m-d', strtotime('+' . max(1, (int)$body['months']) . ' months'));
+        }
+        if ($expiresAt === '') sendJson(400, ['error' => '请设置到期时间']);
+        $expiresAt = normalizeExpiresAt($expiresAt);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $expiresAt)) sendJson(400, ['error' => '到期时间格式应为 YYYY-MM-DD']);
+
+        $stmt = $pdo->prepare("SELECT * FROM records WHERE domain_id = ? AND LOWER(host) = ? AND status != 'deleted' LIMIT 1");
+        $stmt->execute([$body['domainId'], $host]);
+        $existing = $stmt->fetch();
+
+        if ($existing) {
+            $currentTenant = strtolower(trim((string)($existing['rented_to'] ?? '')));
+            if ($currentTenant !== '' && $currentTenant !== $tenant) {
+                sendJson(400, ['error' => '该解析当前绑定租户 ' . $existing['rented_to'] . '，请先解除绑定']);
+            }
+            $pdo->prepare("UPDATE records SET rented_to = ?, expires_at = ?, status = 'enabled', platform_record_id = ?, updated_at = ? WHERE id = ?")
+                ->execute([$tenant, $expiresAt, $info['record_id'] !== '' ? $info['record_id'] : ($existing['platform_record_id'] ?? null), now(), $existing['id']]);
+            addLog($user, '绑定已有解析', $host, 'success', '租户 ' . $tenant . '，到期 ' . $expiresAt . '（更新本地记录）');
+            sendJson(200, [
+                'success' => true,
+                'mode' => 'updated',
+                'id' => $existing['id'],
+                'record' => ['host' => $host, 'type' => $info['type'], 'value' => $info['value'], 'tenant' => $tenant, 'expiresAt' => $expiresAt]
+            ]);
+        }
+
+        $id = genId('r');
+        $pdo->prepare("INSERT INTO records (id, domain_id, host, type, line, value, ttl, weight, status, rented_to, expires_at, platform_record_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 100, 'enabled', ?, ?, ?, ?)")
+            ->execute([$id, $body['domainId'], $host, normalizeDnsRecordType($info['type']), $info['line'] ?: 'default', $info['value'], max(60, (int)$info['ttl']), $tenant, $expiresAt, $info['record_id'], now()]);
+        addLog($user, '绑定已有解析', $host, 'success', '租户 ' . $tenant . '，到期 ' . $expiresAt . '（新建本地记录）');
+        sendJson(201, [
+            'success' => true,
+            'mode' => 'created',
+            'id' => $id,
+            'record' => ['host' => $host, 'type' => $info['type'], 'value' => $info['value'], 'tenant' => $tenant, 'expiresAt' => $expiresAt]
+        ]);
     }
 
     if ($uri === '/api/records' && $method === 'POST') {
@@ -1827,7 +3006,7 @@ try {
             $platformRecordId = addPlatformRecord((string)$body['domainId'], $host, $type, $value, $ttl, $pdo);
             $id = genId('r');
             $stmt = $pdo->prepare("INSERT INTO records (id, domain_id, host, type, line, value, ttl, weight, status, rented_to, expires_at, platform_record_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            $stmt->execute([$id, $body['domainId'], $host, $type, $body['line'] ?? 'default', $value, $ttl, (int)($body['weight'] ?? 100), $body['status'] ?? 'enabled', $body['rentedTo'] ?? '', $body['expiresAt'] ?? null, $platformRecordId, now()]);
+            $stmt->execute([$id, $body['domainId'], $host, $type, $body['line'] ?? 'default', $value, $ttl, (int)($body['weight'] ?? 100), $body['status'] ?? 'enabled', $body['rentedTo'] ?? '', normalizeExpiresAt($body['expiresAt'] ?? ''), $platformRecordId, now()]);
             $pdo->commit();
             sendJson(201, ['id' => $id, 'status' => $body['status'] ?? 'enabled', 'platformRecordId' => $platformRecordId]);
         } catch (Throwable $e) {
@@ -1842,7 +3021,7 @@ try {
         $stmt = $pdo->prepare("SELECT * FROM records WHERE id = ?");
         $stmt->execute([$m[1]]);
         $currentRecord = $stmt->fetch();
-        if (!$currentRecord) sendJson(404, ['error' => 'DNS record not found']);
+        if (!$currentRecord) sendJson(400, ['error' => 'DNS record not found']);
 
         if (isset($body['type'])) $body['type'] = normalizeDnsRecordType((string)$body['type']);
 
@@ -1852,6 +3031,7 @@ try {
         foreach ($body as $key => $value) {
             $field = $map[$key] ?? $key;
             if (in_array($field, ['domain_id', 'host', 'type', 'line', 'value', 'ttl', 'weight', 'status', 'rented_to', 'expires_at'], true)) {
+                if ($field === 'expires_at') $value = normalizeExpiresAt($value);
                 $updates[] = "`$field` = ?";
                 $params[] = $value;
             }
@@ -1862,13 +3042,51 @@ try {
             $params[] = $m[1];
             $pdo->prepare("UPDATE records SET " . implode(', ', $updates) . " WHERE id = ?")->execute($params);
         }
+
+        // 云端解析状态跟随本地：暂停 → 云端停解析；续费/启用 → 云端恢复
+        $prevStatus = (string)($currentRecord['status'] ?? 'enabled');
+        $newStatus = (string)($body['status'] ?? $prevStatus);
+        $newExpires = (string)($body['expiresAt'] ?? ($currentRecord['expires_at'] ?? ''));
+        $cloudId = !empty($currentRecord['platform_record_id']) ? (string)$currentRecord['platform_record_id'] : null;
+        $domainId = (string)($currentRecord['domain_id'] ?? '');
+        try {
+            if ($newStatus === 'deleted' && $cloudId) {
+                $account = platformAccountForDomain($domainId);
+                if ($account) deletePlatformRecordByAccount($account, $cloudId);
+            } elseif ($newStatus === 'paused' && $prevStatus !== 'paused') {
+                setRecordCloudStatus($domainId, $cloudId, false);
+                $pdo->prepare("UPDATE records SET paused_at = ? WHERE id = ?")->execute([now(), $m[1]]);
+            } elseif ($newStatus === 'enabled') {
+                $expiresChanged = array_key_exists('expiresAt', $body) && $newExpires !== (string)($currentRecord['expires_at'] ?? '');
+                if ($prevStatus === 'paused' || $expiresChanged) {
+                    setRecordCloudStatus($domainId, $cloudId, true);
+                    $pdo->prepare("UPDATE records SET paused_at = NULL WHERE id = ?")->execute([$m[1]]);
+                }
+            }
+        } catch (Throwable $e) {
+            addLog($user, '云端解析状态同步失败', (string)($currentRecord['host'] ?? ''), 'failed', $e->getMessage());
+        }
         sendJson(200, ['success' => true]);
     }
 
     if (preg_match('#^/api/records/([^/]+)$#', $uri, $m) && $method === 'DELETE') {
-        if (isDbAvailable()) {
-            db()->prepare("DELETE FROM records WHERE id = ?")->execute([$m[1]]);
+        if (!isDbAvailable()) sendJson(200, ['success' => true]);
+        $pdo = db();
+        $stmt = $pdo->prepare("SELECT * FROM records WHERE id = ?");
+        $stmt->execute([$m[1]]);
+        $record = $stmt->fetch();
+        if (!$record) sendJson(200, ['success' => true]);
+        // 有云端记录时先删云端，保证「删除」= 彻底释放前缀
+        if (!empty($record['platform_record_id'])) {
+            try {
+                $account = platformAccountForDomain((string)$record['domain_id']);
+                if ($account) deletePlatformRecordByAccount($account, (string)$record['platform_record_id']);
+            } catch (Throwable $e) {
+                sendJson(400, ['error' => '云端解析删除失败：' . $e->getMessage()]);
+            }
         }
+        $pdo->prepare("DELETE FROM records WHERE id = ?")->execute([$m[1]]);
+        addLog($user, '删除解析', (string)($record['host'] ?? ''), 'success', '已同步删除云端记录');
         sendJson(200, ['success' => true]);
     }
 
@@ -1931,7 +3149,7 @@ try {
         $stmt = db()->prepare("SELECT * FROM admins WHERE id = ?");
         $stmt->execute([$targetId]);
         $target = $stmt->fetch();
-        if (!$target) sendJson(404, ['error' => '管理员不存在']);
+        if (!$target) sendJson(400, ['error' => '管理员不存在']);
         $updates = [];
         $params = [];
         if (isset($body['name']) && trim((string)$body['name']) !== '') {
@@ -1971,10 +3189,34 @@ try {
         $stmt = db()->prepare("SELECT * FROM admins WHERE id = ?");
         $stmt->execute([$targetId]);
         $target = $stmt->fetch();
-        if (!$target) sendJson(404, ['error' => '管理员不存在']);
+        if (!$target) sendJson(400, ['error' => '管理员不存在']);
         if ((int)$target['id'] === (int)($user['id'] ?? 0)) sendJson(400, ['error' => '不能删除自己']);
         db()->prepare("DELETE FROM admins WHERE id = ?")->execute([$targetId]);
         addLog($user, '删除管理员', (string)$target['username']);
+        sendJson(200, ['success' => true]);
+    }
+
+    if ($uri === '/api/redeem-cards' && $method === 'GET') {
+        sendJson(200, listRedeemCards(300));
+    }
+
+    if ($uri === '/api/redeem-cards' && $method === 'POST') {
+        $count = (int)($body['count'] ?? 10);
+        $credits = (float)($body['credits'] ?? 0);
+        $batch = cleanInput($body['batch'] ?? '');
+        try {
+            $result = generateRedeemCards($count, $credits, $batch, (string)($user['username'] ?? 'admin'));
+            addLog($user, '生成卡密', $result['batch'], 'success', $result['count'] . ' 张 / 面值 ' . $result['credits']);
+            sendJson(201, array_merge(['success' => true], $result));
+        } catch (Throwable $e) {
+            sendJson(400, ['error' => $e->getMessage()]);
+        }
+    }
+
+    if (preg_match('#^/api/redeem-cards/([^/]+)$#', $uri, $m) && $method === 'DELETE') {
+        if (!ensureRedeemCardTables()) sendJson(500, ['error' => '卡密表初始化失败']);
+        db()->prepare("UPDATE redeem_cards SET status = 'void' WHERE id = ? AND status = 'unused'")->execute([$m[1]]);
+        addLog($user, '作废卡密', (string)$m[1]);
         sendJson(200, ['success' => true]);
     }
 
@@ -2008,7 +3250,7 @@ try {
         sendJson(200, ['success' => true]);
     }
 
-    sendJson(404, ['error' => '接口不存在']);
+    sendJson(400, ['error' => '接口不存在']);
 
 } catch (Throwable $e) {
     addLog($user, '接口异常', $uri, 'failed', $e->getMessage());

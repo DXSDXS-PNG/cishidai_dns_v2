@@ -14,6 +14,7 @@ DROP TABLE IF EXISTS `platform_accounts`;
 DROP TABLE IF EXISTS `policies`;
 DROP TABLE IF EXISTS `records`;
 DROP TABLE IF EXISTS `settings`;
+DROP TABLE IF EXISTS `redeem_cards`;
 DROP TABLE IF EXISTS `tenant_credit_logs`;
 DROP TABLE IF EXISTS `tenant_credits`;
 DROP TABLE IF EXISTS `tenant_users`;
@@ -97,6 +98,7 @@ CREATE TABLE `records` (
   `status` enum('enabled','paused','deleted') DEFAULT 'enabled',
   `rented_to` varchar(100) DEFAULT NULL,
   `expires_at` date DEFAULT NULL,
+  `paused_at` datetime DEFAULT NULL,
   `platform_record_id` varchar(100) DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -162,6 +164,22 @@ CREATE TABLE `tenant_credit_logs` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_trade_no` (`trade_no`),
   KEY `idx_username` (`username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `redeem_cards` (
+  `id` varchar(30) NOT NULL,
+  `code` varchar(40) NOT NULL,
+  `credits` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `status` varchar(16) NOT NULL DEFAULT 'unused',
+  `batch` varchar(40) DEFAULT NULL,
+  `created_by` varchar(80) DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `used_by` varchar(80) DEFAULT NULL,
+  `used_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_code` (`code`),
+  KEY `idx_status` (`status`),
+  KEY `idx_batch` (`batch`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE `settings` (
